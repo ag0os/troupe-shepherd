@@ -1,6 +1,9 @@
 import charter from "../../system-prompts/shepherd/guides/charter.md" with {
 	type: "text",
 };
+import decisions from "../../system-prompts/shepherd/guides/decisions.md" with {
+	type: "text",
+};
 import memory from "../../system-prompts/shepherd/guides/memory.md" with {
 	type: "text",
 };
@@ -50,6 +53,12 @@ export const GUIDES = [
 		name: "charter",
 		purpose: "the init conversation's questions and the charter's shape",
 		text: charter,
+	},
+	{
+		name: "decisions",
+		purpose:
+			"the ASK entry's fields with examples, defaults, the two ask limit and parking",
+		text: decisions,
 	},
 	{
 		name: "memory",

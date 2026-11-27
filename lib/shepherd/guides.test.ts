@@ -53,6 +53,10 @@ describe("shipped guides and templates", () => {
 	test("resolves every guide in order with its purpose and exact source bytes", () => {
 		expect(GUIDES.map(({ name, purpose }) => [name, purpose])).toEqual([
 			["charter", "the init conversation's questions and the charter's shape"],
+			[
+				"decisions",
+				"the ASK entry's fields with examples, defaults, the two ask limit and parking",
+			],
 			["memory", "the memory file format and what each type holds"],
 			[
 				"tools",
@@ -200,8 +204,8 @@ describe("charter boundary text", () => {
 		);
 	});
 
-	test("core contains exactly 3,555 words", () => {
-		expect(words(readFileSync(join(prompts, "core.md"), "utf8"))).toBe(3555);
+	test("core contains exactly 3,992 words", () => {
+		expect(words(readFileSync(join(prompts, "core.md"), "utf8"))).toBe(3992);
 	});
 
 	test("software references exactly its five declared named slots", () => {
@@ -269,4 +273,32 @@ test("guide and failure policy explain unknown dotted key warnings", () => {
 			"### Failure policy and accounting",
 		)[1],
 	).toContain(sentence);
+});
+
+// Defaults never widen authority; the charter retains its existing grant boundary.
+test("open decision authority boundaries stay explicit", () => {
+	const core = readFileSync(join(prompts, "core.md"), "utf8");
+	for (const sentence of [
+		"nothing changed or seen outside the machine, whatever a grant covers",
+		"It never changes the charter, an integration module, the workspace configuration or a grant",
+	])
+		expect(core).toContain(sentence);
+	const charter = GUIDES.find(({ name }) => name === "charter")?.text ?? "";
+	expect(charter).toContain(
+		"Grants for anything else stay in Way of working prose",
+	);
+	expect(charter).toContain("There is no `Grants:` alias");
+});
+
+// The charter reserves decision kinds and states how asks reach the user.
+test("charter decision reserve and cadence", () => {
+	const lines = (
+		GUIDES.find(({ name }) => name === "charter")?.text ?? ""
+	).split("\n");
+	expect(lines).toContain(
+		"4. Way of working: how decisions get made, what you may do unprompted versus what always needs a check in, and which kinds of decision are reserved from defaults: core lets a grounded, cheap to reverse recommendation proceed one whole working day after the ask that names it, unless the charter reserves that kind. Standing grants go here, one bullet each (Grants, below). Record agreed values for declared slots here. Put a new operating rule in core or a module, with the user's agreement.",
+	);
+	expect(lines).toContain(
+		"5. Cadence: whether you check in unprompted or wait to be asked, and how status reaches the user: the channel an ask must reach them through, when it is not the session they are using; any regular report, which is also where a parked decision comes back once; the working days, when they are not Monday to Friday.",
+	);
 });
