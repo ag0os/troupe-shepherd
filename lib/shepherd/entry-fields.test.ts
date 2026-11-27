@@ -89,6 +89,26 @@ describe("entry field grammar", () => {
 		expect(result.problems).toEqual([]);
 	});
 
+	// A date or none ends where the next character is not a letter, digit or hyphen.
+	test("a date or none followed by punctuation is read, a run on is not", () => {
+		expect(
+			parse("- **ASK** choice; default: 2026-03-20, keep the draft").default,
+		).toEqual({ kind: "dated", date: "2026-03-20" });
+		const period = parse("- **ASK** choice; since: 2026-03-01.");
+		expect(period.since).toBe("2026-03-01");
+		expect(period.problems).toEqual([]);
+		expect(parse("- **ASK** choice; default: none, see above")).toMatchObject({
+			default: { kind: "none" },
+			problems: [],
+		});
+		expect(parse("- **ASK** choice; since: 2026-03-02suffix").problems).toEqual(
+			["`since: 2026-03-02suffix` is not a date"],
+		);
+		expect(parse("- **ASK** choice; default: nonesuch").problems).toEqual([
+			"`default:` needs a date or `none`",
+		]);
+	});
+
 	// A date that is not a calendar date is reported and not used.
 	test("rejects invalid calendar dates in every dated field", () => {
 		for (const day of ["2026-13-40", "2026-02-30"]) {

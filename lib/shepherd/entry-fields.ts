@@ -161,7 +161,7 @@ export function entryFields(raw: string, today: Date): EntryFields {
 		.trim();
 
 	const dateFrom = (label: FieldLabel, value: string): string | undefined => {
-		const date = value.match(/^(\d{4}-\d{2}-\d{2})(?=$|[\s:])/)?.[1];
+		const date = value.match(/^(\d{4}-\d{2}-\d{2})(?![\w-])/)?.[1];
 		if (!date || Number.isNaN(localDate(date).getTime())) {
 			result.problems.push(`\`${label}: ${value}\` is not a date`);
 			return undefined;
@@ -184,7 +184,7 @@ export function entryFields(raw: string, today: Date): EntryFields {
 		if (/^none until\b/.test(fallback)) {
 			const date = dateFrom("default", fallback.replace(/^none until\s*/, ""));
 			if (date) result.default = { kind: "deferred", date };
-		} else if (/^none(?=$|[\s:])/.test(fallback)) {
+		} else if (/^none(?![\w-])/.test(fallback)) {
 			result.default = { kind: "none" };
 		} else if (/^\d{4}-\d{2}-\d{2}/.test(fallback)) {
 			const date = dateFrom("default", fallback);
