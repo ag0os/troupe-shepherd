@@ -13,6 +13,23 @@ import { makeTree, OFF_SHAPE_CURRENT } from "./test-support";
 import { discoverTree } from "./tree";
 
 describe("statusItems", () => {
+	// The status view shows an entry's question and not its fields.
+	test("shows wrapped ASK questions without fields before applying the status cut", () => {
+		const question =
+			"draft: choose the compact version or the expanded version with notes";
+		const current =
+			"## Items\n- **ASK** [draft](work/in-progress/draft/STATUS.md): choose the compact\n  version or the expanded version with notes\n  since: 2026-03-02\n  asked: 2026-03-02, 2026-03-03\n  stops: the review\n  default: none: the user chooses\n- **NEXT** plain\n  continued\n";
+		expect(statusItems(current)).toEqual([
+			{ word: "ASK", known: true, text: question, line: 2 },
+			{ word: "NEXT", known: true, text: "plain continued", line: 8 },
+		]);
+		const longQuestion = "x".repeat(151);
+		expect(
+			statusItems(`## Items\n- **ASK** ${longQuestion}\n  since: 2026-03-02`)[0]
+				?.text,
+		).toBe(`${"x".repeat(147)}...`);
+	});
+
 	test("is the query's entry shape: off-shape entries are skipped", () => {
 		expect(
 			statusItems(OFF_SHAPE_CURRENT).map(({ word, known, line }) => ({
