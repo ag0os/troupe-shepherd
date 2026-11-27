@@ -30,6 +30,30 @@ describe("statusItems", () => {
 		).toBe(`${"x".repeat(147)}...`);
 	});
 
+	// Fields on other status words are ignored: only an ASK's view drops its fields.
+	test("prints entries of other status words whole, label-like prose included", () => {
+		const current = [
+			"## Items",
+			"- **WAITING** on the printer vendor; since: 2026-11-18 they have the file",
+			"  due: Friday, per their mail",
+			"  then collect the proofs",
+			"- **SCHEDULED** renew the certificate; due: 2026-12-01",
+			"- **NEXT** call fn[0](a, b) before the migration",
+			"- **ASK** which layout: compact or detailed",
+			"  since: 2026-11-18; asked: 2026-11-18",
+			"  stops: the report",
+			"  default: none: the user chooses",
+			"  parked: 2026-11-20",
+			"",
+		].join("\n");
+		expect(statusItems(current).map(({ text }) => text)).toEqual([
+			"on the printer vendor; since: 2026-11-18 they have the file due: Friday, per their mail then collect the proofs",
+			"renew the certificate; due: 2026-12-01",
+			"call fn[0](a, b) before the migration",
+			"which layout: compact or detailed",
+		]);
+	});
+
 	test("is the query's entry shape: off-shape entries are skipped", () => {
 		expect(
 			statusItems(OFF_SHAPE_CURRENT).map(({ word, known, line }) => ({
