@@ -109,6 +109,20 @@ describe("entry field grammar", () => {
 		]);
 	});
 
+	// A problem quotes the value as written, cut at 40 characters.
+	test("quotes the value as written and cuts a long one", () => {
+		expect(
+			parse("- **ASK** choice; default: none until tomorrow").problems,
+		).toEqual(["`default: none until tomorrow` is not a date"]);
+		expect(
+			parse("- **ASK** choice; default: none until: 2026-03-10").problems,
+		).toEqual(["`default: none until: 2026-03-10` is not a date"]);
+		const long = "when the vendor answers, which may be next week or later";
+		expect(parse(`- **ASK** choice; since: ${long}`).problems).toEqual([
+			`\`since: ${long.slice(0, 40)}...\` is not a date`,
+		]);
+	});
+
 	// A date that is not a calendar date is reported and not used.
 	test("rejects invalid calendar dates in every dated field", () => {
 		for (const day of ["2026-13-40", "2026-02-30"]) {

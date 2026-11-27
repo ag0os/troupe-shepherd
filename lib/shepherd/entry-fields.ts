@@ -160,10 +160,15 @@ export function entryFields(raw: string, today: Date): EntryFields {
 		.replace(/\s+/g, " ")
 		.trim();
 
+	const quote = (value: string) =>
+		value.length > 40 ? `${value.slice(0, 40)}...` : value;
+	/** The date at the start of `value`; a problem quotes the field as written. */
 	const dateFrom = (label: FieldLabel, value: string): string | undefined => {
 		const date = value.match(/^(\d{4}-\d{2}-\d{2})(?![\w-])/)?.[1];
 		if (!date || Number.isNaN(localDate(date).getTime())) {
-			result.problems.push(`\`${label}: ${value}\` is not a date`);
+			result.problems.push(
+				`\`${label}: ${quote(result.fields[label] ?? value)}\` is not a date`,
+			);
 			return undefined;
 		}
 		return date;
