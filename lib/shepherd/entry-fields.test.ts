@@ -82,6 +82,13 @@ describe("entry field grammar", () => {
 		expect(result.problems).toEqual(["`due:` repeats; the first is used"]);
 	});
 
+	// due: is a date whatever its day; only since:, asked: and parked: may not be after today.
+	test("a due date tomorrow is a date with no problem", () => {
+		const result = parse("- **ASK** choice; due: 2026-03-09");
+		expect(result.due).toBe("2026-03-09");
+		expect(result.problems).toEqual([]);
+	});
+
 	// A date that is not a calendar date is reported and not used.
 	test("rejects invalid calendar dates in every dated field", () => {
 		for (const day of ["2026-13-40", "2026-02-30"]) {

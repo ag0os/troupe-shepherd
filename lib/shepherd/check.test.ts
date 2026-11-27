@@ -1101,6 +1101,32 @@ describe("open decision checks", () => {
 			).decisions,
 		).toEqual([]);
 	});
+	// A park made on the day of the second ask, both asks today, is silent and valid.
+	test("asks and a park dated today are silent with no problem", () => {
+		expect(
+			decisionCheck(
+				ask(
+					"  since: 2026-10-05; asked: 2026-10-05, 2026-10-05\n  default: none: x\n  parked: 2026-10-05",
+				),
+			).decisions,
+		).toEqual([]);
+	});
+	// The common case: a default due a day after the ask, well inside the window.
+	test("a default due today on a young entry is ask-default-due only", () => {
+		expect(
+			decisionCheck(
+				ask("  since: 2026-10-04\n  default: 2026-10-05 keep the draft"),
+			).decisions,
+		).toEqual([
+			{
+				level: "warn",
+				code: "ask-default-due",
+				file: "CURRENT.md",
+				line: 4,
+				message: `default dated 2026-10-05 is due (today)${DECISION_TAIL}`,
+			},
+		]);
+	});
 	// Every malformed field is entry-field-invalid on the entry's first line.
 	test("field problems warn without judging stops or other status words", () => {
 		const { decisions } = decisionCheck(
