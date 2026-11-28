@@ -140,6 +140,22 @@ describe("entry field grammar", () => {
 		).toEqual(["`default: none until [tomorrow](notes.md)` is not a date"]);
 	});
 
+	// A quoted value on a continuation line maps back to that line's own text.
+	test("quotes a linked since on a continuation line as written", () => {
+		expect(
+			parse("- **ASK** Choose?\n  since: [tomorrow](notes.md)").problems,
+		).toEqual(["`since: [tomorrow](notes.md)` is not a date"]);
+	});
+
+	// A link target that spans a line break leaves the later offsets in place.
+	test("quotes a linked since after a target that wraps a line", () => {
+		expect(
+			parse(
+				"- **ASK** Choose [a](b\n  c); since:[tomorrow](notes.md); due: 2026-04-01",
+			).problems,
+		).toEqual(["`since: [tomorrow](notes.md)` is not a date"]);
+	});
+
 	// The cut at 40 characters counts the text as written, link target included.
 	test("cuts a linked value at 40 characters of its written text", () => {
 		const written =
