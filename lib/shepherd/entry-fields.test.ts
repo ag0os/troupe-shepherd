@@ -123,6 +123,29 @@ describe("entry field grammar", () => {
 		]);
 	});
 
+	// A problem quotes a linked value as written.
+	test("quotes a since holding a link as written", () => {
+		expect(
+			parse("- **ASK** Choose?; since: [tomorrow](notes.md)").problems,
+		).toEqual(["`since: [tomorrow](notes.md)` is not a date"]);
+	});
+
+	test("quotes a deferral holding a link as written", () => {
+		expect(
+			parse("- **ASK** Choose?; default: none until [tomorrow](notes.md)")
+				.problems,
+		).toEqual(["`default: none until [tomorrow](notes.md)` is not a date"]);
+	});
+
+	// The cut at 40 characters counts the text as written, link target included.
+	test("cuts a linked value at 40 characters of its written text", () => {
+		const written =
+			"[when the vendor answers](work/in-progress/vendor/STATUS.md) or later";
+		expect(parse(`- **ASK** Choose?; since: ${written}`).problems).toEqual([
+			`\`since: ${written.slice(0, 40)}...\` is not a date`,
+		]);
+	});
+
 	// A date that is not a calendar date is reported and not used.
 	test("rejects invalid calendar dates in every dated field", () => {
 		for (const day of ["2026-13-40", "2026-02-30"]) {

@@ -81,9 +81,15 @@ function closeTarget(text: string, start: number): number | undefined {
 	return undefined;
 }
 
-function withoutTargets(text: string): string {
+/** The text without link targets, and for each visible character its offset in `text`. */
+function withoutTargets(text: string): { visible: string; origin: number[] } {
 	let visible = "";
+	const origin: number[] = [];
 	let copied = 0;
+	const keep = (from: number, to: number) => {
+		visible += text.slice(from, to);
+		for (let at = from; at < to; at++) origin.push(at);
+	};
 	for (let index = 0; index < text.length; index++) {
 		if (text[index] === "\\") {
 			index++;
@@ -94,13 +100,16 @@ function withoutTargets(text: string): string {
 		if (labelEnd === undefined || text[labelEnd + 1] !== "(") continue;
 		const targetEnd = closeTarget(text, labelEnd + 1);
 		if (targetEnd === undefined) continue;
-		visible += text.slice(copied, index) + text.slice(index + 1, labelEnd);
+		keep(copied, index);
+		keep(index + 1, labelEnd);
 		// Retain line boundaries so proseLines continues to exclude the same fences.
-		visible += text.slice(labelEnd, targetEnd + 1).replace(/[^\n]/g, "");
+		for (let at = labelEnd; at <= targetEnd; at++)
+			if (text[at] === "\n") keep(at, at + 1);
 		copied = targetEnd + 1;
 		index = targetEnd;
 	}
-	return visible + text.slice(copied);
+	keep(copied, text.length);
+	return { visible, origin };
 }
 
 /** The question, first field values and grammar problems in one CURRENT entry. */
@@ -112,9 +121,24 @@ export function entryFields(raw: string, today: Date): EntryFields {
 		problems: [],
 	};
 	const values: Partial<Record<FieldLabel, string>> = {};
+	// Each field's text as the entry holds it, link targets included, for problems only.
+	const written: Partial<Record<FieldLabel, string>> = {};
 	const question: string[] = [];
 	let hasField = false;
-	const visibleLines = withoutTargets(raw).split("\n");
+	const stripped = withoutTargets(raw);
+	const visibleLines = stripped.visible.split("\n");
+	const lineStart: number[] = [];
+	for (let at = 0, n = 0; n < visibleLines.length; n++) {
+		lineStart.push(at);
+		at += (visibleLines[n]?.length ?? 0) + 1;
+	}
+	/** The raw text behind visible columns [from, to) of line n, to the next visible character. */
+	const rawSpan = (n: number, from: number, to: number) => {
+		const base = lineStart[n - 1] ?? 0;
+		const start = (stripped.origin[base + from - 1] ?? -1) + 1;
+		const end = stripped.origin[base + to] ?? raw.length;
+		return raw.slice(start, end).trim();
+	};
 	const maskedLines = maskCode(visibleLines.join("\n")).split("\n");
 	for (const { n } of proseLines(raw)) {
 		const visible = visibleLines[n - 1] ?? "";
@@ -142,6 +166,11 @@ export function entryFields(raw: string, today: Date): EntryFields {
 				result.problems.push(`\`${label}:\` repeats; the first is used`);
 			} else {
 				result.fields[label] = value;
+				written[label] = rawSpan(
+					n,
+					match.index + match[0].length,
+					matches[index + 1]?.index ?? visible.length,
+				);
 				values[label] = masked
 					.slice(match.index + match[0].length, matches[index + 1]?.index)
 					.trim();
@@ -167,7 +196,7 @@ export function entryFields(raw: string, today: Date): EntryFields {
 		const date = value.match(/^(\d{4}-\d{2}-\d{2})(?![\w-])/)?.[1];
 		if (!date || Number.isNaN(localDate(date).getTime())) {
 			result.problems.push(
-				`\`${label}: ${quote(result.fields[label] ?? value)}\` is not a date`,
+				`\`${label}: ${quote(written[label] ?? value)}\` is not a date`,
 			);
 			return undefined;
 		}
