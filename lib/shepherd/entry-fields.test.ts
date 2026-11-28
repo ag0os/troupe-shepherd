@@ -89,7 +89,7 @@ describe("entry field grammar", () => {
 		expect(result.problems).toEqual([]);
 	});
 
-	// A date or none ends where the next character is not a letter, digit or hyphen.
+	// A date or none ends where the next character is not a letter, digit, underscore or hyphen.
 	test("a date or none followed by punctuation is read, a run on is not", () => {
 		expect(
 			parse("- **ASK** choice; default: 2026-03-20, keep the draft").default,
@@ -104,6 +104,9 @@ describe("entry field grammar", () => {
 		expect(parse("- **ASK** choice; since: 2026-03-02suffix").problems).toEqual(
 			["`since: 2026-03-02suffix` is not a date"],
 		);
+		expect(
+			parse("- **ASK** choice; since: 2026-03-02_suffix").problems,
+		).toEqual(["`since: 2026-03-02_suffix` is not a date"]);
 		expect(parse("- **ASK** choice; default: nonesuch").problems).toEqual([
 			"`default:` needs a date or `none`",
 		]);
