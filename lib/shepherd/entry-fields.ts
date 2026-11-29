@@ -124,6 +124,7 @@ type Scan = {
 	visibleLines: string[];
 	/** Where each first field sits in visibleLines: its line, and the columns from its separator to its value's end. */
 	spans: Partial<Record<FieldLabel, { n: number; from: number; to: number }>>;
+	maskedLines: string[];
 };
 
 /** The question, first field values and grammar problems in one CURRENT entry. */
@@ -276,7 +277,32 @@ function scan(raw: string, today: Date): Scan {
 		result.problems.push("`parked:` is before the second ask");
 		delete result.parked;
 	}
-	return { result, visibleLines, spans };
+	return { result, visibleLines, spans, maskedLines };
+}
+
+/**
+ * A field's value for display, run on through the continuation lines after
+ * its line up to the next line that starts a field, when the value reaches its
+ * line's end. The grammar's value stays one line; this is for views only.
+ */
+export function wrappedValue(
+	raw: string,
+	label: FieldLabel,
+	today: Date,
+): string | undefined {
+	const { result, visibleLines, spans, maskedLines } = scan(raw, today);
+	const value = result.fields[label];
+	const span = spans[label];
+	if (value === undefined || !span) return value;
+	if (span.to < (visibleLines[span.n - 1] ?? "").length) return value;
+	const startsField = new RegExp(`^[ \\t]+(?:[-*][ \\t]+)?(${LABELS}):`);
+	const more: string[] = [];
+	for (let n = span.n + 1; n <= visibleLines.length; n++) {
+		const line = visibleLines[n - 1] ?? "";
+		if (!line.trim() || startsField.test(maskedLines[n - 1] ?? "")) break;
+		more.push(line.trim());
+	}
+	return [value, ...more].join(" ");
 }
 
 export type CurrentPromise = {

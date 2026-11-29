@@ -1,5 +1,5 @@
 import { dayOf, daysBetween, localDate } from "./dates";
-import { currentPromises, entryFields } from "./entry-fields";
+import { currentPromises, entryFields, wrappedValue } from "./entry-fields";
 import { currentItems } from "./query-items";
 
 /** The tail every open decision, scheduled and promise message ends with. */
@@ -80,7 +80,7 @@ export function dueWork(text: string, today: Date): DueWork {
 				line: item.line,
 				date,
 				age: age(date),
-				text: `${parsed.question} -> ${(parsed.fields.default ?? "").replace(/^\d{4}-\d{2}-\d{2}\s*/, "")}`,
+				text: `${parsed.question} -> ${(wrappedValue(item.raw, "default", today) ?? "").replace(/^\d{4}-\d{2}-\d{2}\s*/, "")}`,
 			});
 	}
 	return work;

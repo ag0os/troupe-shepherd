@@ -668,6 +668,30 @@ test("Due's ages and the findings left out of Check move with the date", () => {
 	]);
 });
 
+// A default's text runs on through its continuation lines, up to the next field line.
+test("a wrapped default is listed whole", () => {
+	const f = fixture({
+		"CURRENT.md": [
+			"## Items",
+			"- **ASK** which mail provider: Alder or Birch",
+			"  since: 2026-10-01; asked: 2026-10-01",
+			"  default: 2026-10-04 stay on Alder (one settings line,",
+			"    nothing sent yet)",
+			"  stops: the receipts",
+			"- **ASK** which layout: compact or wide",
+			"  since: 2026-10-01; asked: 2026-10-01",
+			"  default: 2026-10-04 keep compact; stops: the report",
+			"    the wide one waits",
+			"",
+		].join("\n"),
+	});
+	expect(sectionBody(started(f).human, "Due")?.split("\n").slice(1)).toEqual([
+		"Defaults due:",
+		"  CURRENT.md:2  default 2026-10-04 (1 day ago)  which mail provider: Alder or Birch -> stay on Alder (one settings line, nothing sent yet)",
+		"  CURRENT.md:7  default 2026-10-04 (1 day ago)  which layout: compact or wide -> keep compact",
+	]);
+});
+
 // Open promises and parked decisions use `line N` for one and `lines N, M` for more; only counts print without the fixed line.
 test("Due prints counts alone, with their lines, when nothing is due", () => {
 	const f = fixture({
