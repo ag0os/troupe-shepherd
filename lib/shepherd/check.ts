@@ -620,6 +620,7 @@ export function checkWorkspace(
 			promptProblem = message;
 		},
 		probe,
+		today,
 	);
 	if (promptProblem) {
 		add(

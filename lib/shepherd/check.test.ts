@@ -1380,6 +1380,29 @@ describe("scheduled and promise checks", () => {
 });
 
 describe("fix round checks", () => {
+	// `check --status --today` judges a park on the selected day, not the clock's.
+	test("check --status --today marks no park dated after that day", async () => {
+		const { root } = fixture({
+			"root/.shepherd/CURRENT.md":
+				"Updated: 2026-10-05\n\n## Items\n- **ASK** q\n  since: 2026-10-01; asked: 2026-10-01, 2026-10-02\n  parked: 2026-10-05\n",
+		});
+		const env = fakeToolEnv({ cwd: root, home: join(root, "home") });
+		const before = await runTool(
+			["check"],
+			{ status: true, today: "2026-10-04" },
+			env,
+		);
+		const on = await runTool(
+			["check"],
+			{ status: true, today: "2026-10-05" },
+			env,
+		);
+		expect(before.code).toBe(0);
+		expect(before.text).toContain("  ASK       q\n");
+		expect(before.text).not.toContain("(parked");
+		expect(on.text).toContain("  ASK       (parked 2026-10-05) q\n");
+	});
+
 	// The unread date is reported at the promise's line; the field stays the promise's date.
 	test("an unread due date beside a valid due field warns", () => {
 		const text =

@@ -251,3 +251,33 @@ test("fallback counts stripped readable bodies; degradation composes successfull
 	).toBe(promptWords(good.workspace.dir));
 	expect(failed).toBe(false);
 });
+
+// Due is counted for the selected day, so the opening mark is judged on what that day's start prints.
+test("the opening count and its mark use the selected day's Due", () => {
+	const { tree, workspace } = fixture({
+		"root/.shepherd/charter.md": "charter",
+		"root/.shepherd/CURRENT.md":
+			"Updated: 2026-10-05\n\n## Items\n- **SCHEDULED** renew the sample domain at the registrar; due: 2026-10-06\n",
+	});
+	const env = fakeToolEnv({ home: workspace.dir });
+	const day5 = new Date(2026, 9, 5);
+	const day6 = new Date(2026, 9, 6);
+	const start = (today: Date) =>
+		startJson(collectStart(workspace, env, config(), undefined, today), [])
+			.words;
+	// On the 5th Due reads `none`; on the 6th it lists the entry: the fixed line (15 words), the group heading (3) and the entry line (11), 29 words.
+	expect(start(day5).due).toBe(1);
+	expect(start(day6).due).toBe(29);
+	const on5 = contextTiers(workspace, config(), undefined, env, day5);
+	const on6 = contextTiers(workspace, config(), undefined, env, day6);
+	expect(on5.start).toBe(start(day5).start);
+	expect(on6.start).toBe(start(day6).start);
+	expect(on6.start - on5.start).toBe(28);
+	const mark = config(on5.opens);
+	const over = (today: Date) =>
+		checkWorkspace(workspace, tree, mark, today, env.home, env)
+			.filter(({ code }) => code === "opening-over-mark")
+			.map(({ message }) => message.split(" (")[0]);
+	expect(over(day5)).toEqual([]);
+	expect(over(day6)).toEqual([`a session opens with ${on5.opens + 28} words`]);
+});

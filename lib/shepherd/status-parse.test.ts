@@ -7,6 +7,7 @@ import {
 	DEFAULT_START,
 	DEFAULT_WINDOWS,
 } from "./config";
+import { localDate } from "./dates";
 import { statusItems } from "./query-items";
 import { listedSessions, noNext } from "./status-parse";
 import { makeTree, OFF_SHAPE_CURRENT } from "./test-support";
@@ -83,6 +84,16 @@ describe("statusItems", () => {
 			"text",
 			"line",
 		]);
+	});
+
+	// The status view judges a park on the day it is given: a park dated after that day is no park.
+	test("marks a park only from its own date on the given day", () => {
+		const current =
+			"## Items\n- **ASK** q\n  since: 2026-11-20; asked: 2026-11-20, 2026-11-21\n  parked: 2026-11-22\n";
+		expect(statusItems(current, localDate("2026-11-21"))[0]?.text).toBe("q");
+		expect(statusItems(current, localDate("2026-11-22"))[0]?.text).toBe(
+			"(parked 2026-11-22) q",
+		);
 	});
 
 	test("is the query's entry shape: off-shape entries are skipped", () => {

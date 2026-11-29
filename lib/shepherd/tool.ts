@@ -264,7 +264,13 @@ async function runCheck(
 			const workspaceConfig = configs.get(workspace.dir);
 			if (!workspaceConfig)
 				throw new Error(`missing config for ${workspace.dir}`);
-			return contextTiers(workspace, workspaceConfig, undefined, toolEnv);
+			return contextTiers(
+				workspace,
+				workspaceConfig,
+				undefined,
+				toolEnv,
+				today,
+			);
 		});
 		return flags.json === true
 			? result(
@@ -284,6 +290,7 @@ async function runCheck(
 			await runningSessions(toolEnv, config),
 			toolEnv.home,
 			configs,
+			today,
 		);
 		return flags.json === true
 			? result(
