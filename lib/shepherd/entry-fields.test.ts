@@ -329,6 +329,16 @@ describe("entry field grammar riders", () => {
 		expect(result.question).toBe("pick arr[0](the first");
 	});
 
+	// A backslash at the end of a line does not carry a link target over the newline.
+	test("an escaped newline still ends a link target", () => {
+		const result = parse(
+			"- **ASK** pick [a](b\\\n  since: 2026-03-02) x\n  default: 2026-03-04 y",
+		);
+		expect(result.since).toBe("2026-03-02");
+		expect(result.default).toEqual({ kind: "dated", date: "2026-03-04" });
+		expect(result.question).toBe("pick [a](b\\");
+	});
+
 	// The `asked:` scanner ends a date by the rule the other fields use: a word character or hyphen after it makes it no date.
 	test("an ask date followed by a hyphen or word character is no date", () => {
 		expect(

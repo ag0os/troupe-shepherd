@@ -69,6 +69,7 @@ function closeTarget(text: string, start: number): number | undefined {
 		const char = text[index];
 		if (char === "\n") return undefined;
 		if (char === "\\") {
+			if (text[index + 1] === "\n") return undefined;
 			index++;
 			continue;
 		}
