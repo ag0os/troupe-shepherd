@@ -225,12 +225,20 @@ export function currentItems(text: string): CurrentItems {
 	return result;
 }
 
-/** CURRENT's entries as status shows them: the word, its text cut to 150 characters, and its line. */
+/**
+ * CURRENT's entries as status shows them: the word, its text cut to 150
+ * characters, and its line. A parked ASK (a `parked:` date and two asks) leads
+ * with `(parked YYYY-MM-DD)`, inside the cut.
+ */
 export function statusItems(text: string): StatusItem[] {
 	return currentItems(text).items.map(({ word, known, raw, text, line }) => {
-		const clean = (
-			word === "ASK" ? entryFields(raw, new Date()).question : text
-		).replace(/\*\*/g, "");
+		const fields = word === "ASK" ? entryFields(raw, new Date()) : undefined;
+		const parked =
+			fields?.parked && fields.asked.length >= 2
+				? `(parked ${fields.parked}) `
+				: "";
+		const clean =
+			parked + (fields ? fields.question : text).replace(/\*\*/g, "");
 		return {
 			word,
 			known,

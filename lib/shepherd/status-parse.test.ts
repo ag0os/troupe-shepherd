@@ -54,6 +54,37 @@ describe("statusItems", () => {
 		]);
 	});
 
+	// The status view marks a parked ASK: a `parked:` date and two `asked:` dates; the mark is inside the cut.
+	test("marks a parked ASK before the cut and leaves a park with one ask unmarked", () => {
+		const current = [
+			"## Items",
+			"- **ASK** which layout: compact or detailed",
+			"  since: 2026-11-18; asked: 2026-11-18, 2026-11-19",
+			"  default: none: the user chooses",
+			"  parked: 2026-11-20",
+			"- **ASK** which font",
+			"  since: 2026-11-18; asked: 2026-11-18",
+			"  parked: 2026-11-20",
+			`- **ASK** ${"y".repeat(160)}`,
+			"  since: 2026-11-18; asked: 2026-11-18, 2026-11-18",
+			"  parked: 2026-11-18",
+			"",
+		].join("\n");
+		const items = statusItems(current);
+		expect(items.map(({ text }) => text)).toEqual([
+			"(parked 2026-11-20) which layout: compact or detailed",
+			"which font",
+			`(parked 2026-11-18) ${"y".repeat(127)}...`,
+		]);
+		expect(items[2]?.text).toHaveLength(150);
+		expect(Object.keys(items[0] ?? {})).toEqual([
+			"word",
+			"known",
+			"text",
+			"line",
+		]);
+	});
+
 	test("is the query's entry shape: off-shape entries are skipped", () => {
 		expect(
 			statusItems(OFF_SHAPE_CURRENT).map(({ word, known, line }) => ({
