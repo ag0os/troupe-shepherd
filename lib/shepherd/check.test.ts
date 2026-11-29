@@ -1380,6 +1380,28 @@ describe("scheduled and promise checks", () => {
 });
 
 describe("fix round checks", () => {
+	// The unread date is reported at the promise's line; the field stays the promise's date.
+	test("an unread due date beside a valid due field warns", () => {
+		const text =
+			"Updated: 2026-10-05\n\n## Promises\n- send totals, due: 2026-10-05; due: 2026-10-06\n\n## Items\n- **NEXT** work\n";
+		const setup = fixture({ "root/.shepherd/CURRENT.md": text });
+		expect(
+			checkWorkspace(setup.workspace, setup.tree, config(), TODAY)
+				.filter(
+					({ code }) =>
+						code === "entry-field-invalid" || code === "promise-due",
+				)
+				.map(({ code, line, message }) => [code, line, message]),
+		).toEqual([
+			[
+				"entry-field-invalid",
+				4,
+				`\`due: 2026-10-05\` is not at the start of a line or after a semicolon and is not read${DECISION_TAIL}`,
+			],
+		]);
+		expect(dueWork(text, TODAY).promisesOpen).toEqual([4]);
+	});
+
 	// tool check names each field a code span hides, beside the entry's other findings.
 	test("a field hidden by a code span is entry-field-invalid", () => {
 		const { decisions } = decisionCheck(

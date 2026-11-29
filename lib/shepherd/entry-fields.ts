@@ -125,6 +125,8 @@ type Scan = {
 	/** Where each first field sits in visibleLines: its line, and the columns from its separator to its value's end. */
 	spans: Partial<Record<FieldLabel, { n: number; from: number; to: number }>>;
 	maskedLines: string[];
+	/** Every field match, repeats included, in visibleLines columns from its separator to its value's end. */
+	ranges: { n: number; from: number; to: number }[];
 };
 
 /** The question, first field values and grammar problems in one CURRENT entry. */
@@ -134,6 +136,7 @@ export function entryFields(raw: string, today: Date): EntryFields {
 
 function scan(raw: string, today: Date): Scan {
 	const spans: Scan["spans"] = {};
+	const ranges: Scan["ranges"] = [];
 	const result: EntryFields = {
 		question: "",
 		fields: {},
@@ -185,6 +188,11 @@ function scan(raw: string, today: Date): Scan {
 			const match = matches[index];
 			if (!match?.[1]) continue;
 			const label = match[1] as FieldLabel;
+			ranges.push({
+				n,
+				from: match.index,
+				to: matches[index + 1]?.index ?? visible.length,
+			});
 			const value = visible
 				.slice(match.index + match[0].length, matches[index + 1]?.index)
 				.trim();
@@ -277,7 +285,7 @@ function scan(raw: string, today: Date): Scan {
 		result.problems.push("`parked:` is before the second ask");
 		delete result.parked;
 	}
-	return { result, visibleLines, spans, maskedLines };
+	return { result, visibleLines, spans, maskedLines, ranges };
 }
 
 /**
@@ -334,7 +342,10 @@ export function currentPromises(text: string, today: Date): CurrentPromise[] {
 	const finish = () => {
 		if (first === undefined) return;
 		const raw = all.slice(first - 1, last).join("\n");
-		const { result, visibleLines, spans, maskedLines } = scan(raw, today);
+		const { result, visibleLines, spans, maskedLines, ranges } = scan(
+			raw,
+			today,
+		);
 		const due = spans.due;
 		const lines = visibleLines.map((line, index) =>
 			due && due.n === index + 1
@@ -359,13 +370,22 @@ export function currentPromises(text: string, today: Date): CurrentPromise[] {
 			else promise.made = leading;
 		}
 		if (result.due) promise.due = result.due;
-		// Candidates come from the masked text, so a date inside a code span is literal.
-		const unread =
-			result.fields.due === undefined &&
-			maskedLines
-				.join(" ")
-				.match(/\bdue:?\s+(\d{4}-\d{2}-\d{2})(?![\w-])/i)?.[1];
-		if (unread)
+		// Candidates come from the masked text outside every field, so a date in a
+		// code span is literal and a valid due field hides no other date.
+		const outside = maskedLines
+			.map((line, index) => {
+				let kept = line;
+				for (const range of ranges.filter(({ n }) => n === index + 1))
+					kept =
+						kept.slice(0, range.from) +
+						" ".repeat(range.to - range.from) +
+						kept.slice(range.to);
+				return kept;
+			})
+			.join(" ");
+		for (const [, unread] of outside.matchAll(
+			/\bdue:?\s+(\d{4}-\d{2}-\d{2})(?![\w-])/gi,
+		))
 			promise.problems.push(
 				`\`due: ${unread}\` is not at the start of a line or after a semicolon and is not read`,
 			);

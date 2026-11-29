@@ -431,6 +431,27 @@ describe("promise reader", () => {
 			).toEqual([[2, "2026-03-02"]]);
 	});
 
+	// A valid due field does not hide another due date written where it is not read.
+	test("reports an unread due date beside a valid due field", () => {
+		expect(
+			promises(
+				"## Promises\n- send totals, due: 2026-03-02; due: 2026-03-03\n",
+			).map(({ due, problems }) => [due, problems]),
+		).toEqual([
+			[
+				"2026-03-03",
+				[
+					"`due: 2026-03-02` is not at the start of a line or after a semicolon and is not read",
+				],
+			],
+		]);
+		expect(
+			promises(
+				"## Promises\n- send totals; due: 2026-03-02; due: 2026-03-03\n",
+			)[0]?.problems,
+		).toEqual(["`due:` repeats; the first is used"]);
+	});
+
 	// A due date inside a code span is literal text: it is neither read nor reported.
 	test("a due date inside a code span is not reported", () => {
 		expect(
