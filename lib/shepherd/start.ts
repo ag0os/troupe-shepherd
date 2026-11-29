@@ -27,6 +27,22 @@ function checkText(findings: Finding[]): string {
 	].join("\n");
 }
 
+const DUE_CODES = {
+	"scheduled-due": "scheduled",
+	"ask-default-due": "defaults",
+	"promise-due": "promises",
+} as const;
+
+/** The findings Check prints: those Due already shows are left out. */
+function checkFindings(data: StartData, findings: Finding[]): Finding[] {
+	const due = data.due;
+	if (due.status !== "ok") return findings;
+	return findings.filter(({ code, line }) => {
+		const group = DUE_CODES[code as keyof typeof DUE_CODES];
+		return !group || !due[group].some((entry) => entry.line === line);
+	});
+}
+
 /** Render the complete human startup view. */
 export function renderStart(data: StartData, findings: Finding[]): string {
 	const a = data.assessment;
@@ -55,12 +71,13 @@ export function renderStart(data: StartData, findings: Finding[]): string {
 	return [
 		`# Shepherd start: ${data.workspace}\n${data.now}\nbinary: ${data.binary}\n${checkpoint}`,
 		`## Verdict\n${a.verdict}\n${[...a.reasons, `freshness: ${a.freshness}`, `lock: ${a.lock}`, a.verdict === "CLEAN" ? CLEAN_WORDS : RECONCILE_WORDS].join("\n")}`,
+		`## Due\n${data.due.text}`,
 		`## CURRENT.md\n${data.current}`,
 		`## Pending\n${data.pending}`,
 		`## ${journalHeading}\n${data.journal.text}`,
 		`## MEMORY.md\n${data.memoryIndex}`,
 		`## docs/INDEX.md\n${data.docsIndex}`,
-		`## Check\n${checkText(findings)}`,
+		`## Check\n${checkText(checkFindings(data, findings))}`,
 		"## Next\nRun `shepherd tool checkpoint` after you reconcile and at handoff.\nAppend to the journal with `shepherd tool journal`.\nCURRENT is the live briefing; STATUS is the work item's state; pending holds unresolved warnings.",
 	].join("\n\n");
 }
@@ -85,6 +102,15 @@ export function startJson(data: StartData, findings: Finding[]) {
 		reasons: a.reasons,
 		freshness: a.freshness,
 		lock: a.lock,
+		due: {
+			status: data.due.status,
+			...(data.due.reason ? { reason: data.due.reason } : {}),
+			scheduled: data.due.scheduled,
+			defaults: data.due.defaults,
+			promises: data.due.promises,
+			promisesOpen: data.due.promisesOpen,
+			parked: data.due.parked,
+		},
 		current: data.current,
 		pending: data.pending,
 		journal: {
@@ -97,7 +123,10 @@ export function startJson(data: StartData, findings: Finding[]) {
 		memoryIndex: data.memoryIndex,
 		docsIndex: data.docsIndex,
 		findings: shownFindings(findings),
-		words: { ...data.words, findings: words(checkText(findings)) },
+		words: {
+			...data.words,
+			findings: words(checkText(checkFindings(data, findings))),
+		},
 	};
 }
 
@@ -109,7 +138,13 @@ export function runStart(
 	config: Config,
 	options: { budget?: number; json: boolean; today: Date },
 ): { code: 0; text: string } {
-	const data = collectStart(workspace, toolEnv, config, options.budget);
+	const data = collectStart(
+		workspace,
+		toolEnv,
+		config,
+		options.budget,
+		options.today,
+	);
 	const findings = checkWorkspace(
 		workspace,
 		tree,

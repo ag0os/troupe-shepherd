@@ -3,12 +3,14 @@ import { join } from "node:path";
 import { type Assessment, assessCheckpoint } from "./checkpoint";
 import type { Config } from "./config";
 import { localTimestamp } from "./dates";
+import { agePhrase, type DueLine, dueWork } from "./due";
 import { TEMPLATES } from "./guides";
 import type { ToolEnv } from "./sessions";
 import { type ChainEntry, proseLines, words } from "./text";
 import type { Workspace } from "./tree";
 
 export type StartWords = {
+	due: number;
 	current: number;
 	pending: number;
 	journal: number;
@@ -16,11 +18,23 @@ export type StartWords = {
 	docsIndex: number;
 	start: number;
 };
+/** What `## Due` shows; when CURRENT is missing or unreadable it lists nothing. */
+export type DueView = {
+	status: "ok" | "missing" | "unreadable";
+	reason?: string;
+	scheduled: DueLine[];
+	defaults: DueLine[];
+	promises: DueLine[];
+	promisesOpen: { count: number; lines: number[] } | null;
+	parked: { count: number; lines: number[] } | null;
+	text: string;
+};
 export type StartData = {
 	workspace: string;
 	now: string;
 	binary: string;
 	assessment: Assessment;
+	due: DueView;
 	current: string;
 	pending: string;
 	memoryIndex: string;
@@ -60,12 +74,81 @@ function entryEnd(state: string, entry: ChainEntry): number {
 	return end;
 }
 
+const counted = (lines: number[]) =>
+	lines.length ? { count: lines.length, lines } : null;
+const lineList = (lines: number[]) =>
+	`CURRENT.md ${lines.length === 1 ? "line" : "lines"} ${lines.join(", ")}`;
+
+/** The Due section of CURRENT's text on `today`, or why it lists nothing. */
+export function dueView(current: string | undefined, today: Date): DueView {
+	const empty = {
+		scheduled: [],
+		defaults: [],
+		promises: [],
+		promisesOpen: null,
+		parked: null,
+	};
+	if (current === undefined)
+		return {
+			status: "missing",
+			...empty,
+			text: "none (CURRENT.md is missing)",
+		};
+	const work = dueWork(current, today);
+	if (work.unreadable !== undefined)
+		return {
+			status: "unreadable",
+			reason: work.unreadable,
+			...empty,
+			text: `unreadable: ${work.unreadable}`,
+		};
+	const view: DueView = {
+		status: "ok",
+		scheduled: work.scheduled,
+		defaults: work.defaults,
+		promises: work.promises,
+		promisesOpen: counted(work.promisesOpen),
+		parked: counted(work.parked),
+		text: "",
+	};
+	const lines: string[] = [];
+	for (const [heading, group, label] of [
+		["SCHEDULED entries due:", work.scheduled, "due"],
+		["Defaults due:", work.defaults, "default"],
+		["Promises due:", work.promises, "due"],
+	] as const) {
+		if (!group.length) continue;
+		lines.push(
+			heading,
+			...group.map(
+				({ line, date, age, text }) =>
+					`  CURRENT.md:${line}  ${label} ${date} (${agePhrase(age)})  ${text}`,
+			),
+		);
+	}
+	if (lines.length)
+		lines.unshift(
+			"Listed, not authorized: core, Work tracking, and shepherd tool guide decisions say what each needs.",
+		);
+	if (work.promisesOpen.length)
+		lines.push(
+			`Promises open, not due: ${work.promisesOpen.length} (${lineList(work.promisesOpen)})`,
+		);
+	if (work.parked.length)
+		lines.push(
+			`Parked decisions: ${work.parked.length} (${lineList(work.parked)}); for you, not for a message`,
+		);
+	view.text = lines.length ? lines.join("\n") : "none";
+	return view;
+}
+
 /** Collect startup sources and their printed word counts, without checking or rendering. */
 export function collectStart(
 	workspace: Workspace,
 	toolEnv: ToolEnv,
 	config: Config,
 	budget = config.start.journalWords,
+	today: Date = toolEnv.now,
 ): StartData {
 	const assessment = assessCheckpoint(workspace, toolEnv);
 	const current = source(workspace.state, "CURRENT.md");
@@ -153,6 +236,7 @@ export function collectStart(
 		now: localTimestamp(toolEnv.clock()),
 		binary: toolEnv.execPath ?? process.execPath,
 		assessment,
+		due: dueView(current, today),
 		current: current ?? "CURRENT.md is missing",
 		pending: pendingText,
 		memoryIndex: source(workspace.state, "MEMORY.md") ?? "missing",
@@ -168,6 +252,7 @@ export function collectStart(
 			text: lines.join("\n"),
 		},
 		words: {
+			due: 0,
 			current: 0,
 			pending: 0,
 			journal: 0,
@@ -184,6 +269,7 @@ export function collectStart(
 	] as const)
 		data.words[part] = words(data[part]);
 	data.words.journal = words(data.journal.text);
+	data.words.due = words(data.due.text);
 	data.words.start = Object.values(data.words).reduce(
 		(sum, count) => sum + count,
 		0,

@@ -124,6 +124,7 @@ test("renderContextTable renders rows, totals, tokens and the legend", () => {
 			loaded: 1000,
 			start: 100,
 			startBreakdown: {
+				due: 0,
 				current: 100,
 				pending: 0,
 				journal: 0,
@@ -142,6 +143,7 @@ test("renderContextTable renders rows, totals, tokens and the legend", () => {
 			loaded: 10,
 			start: 5,
 			startBreakdown: {
+				due: 0,
 				current: 5,
 				pending: 0,
 				journal: 0,
