@@ -1380,6 +1380,35 @@ describe("scheduled and promise checks", () => {
 });
 
 describe("fix round checks", () => {
+	// tool check names each field a code span hides, beside the entry's other findings.
+	test("a field hidden by a code span is entry-field-invalid", () => {
+		const { decisions } = decisionCheck(
+			[
+				"- **ASK** which branch ships: main or the release branch",
+				"  since: 2026-10-03; asked: 2026-10-03",
+				"  stops: the `deploy job",
+				"  default: 2026-10-04 keep `main`",
+				"- **ASK** which of `a or b goes out",
+				"  since: 2026-10-03; asked: 2026-10-03",
+				"  default: 2026-10-04 send `a`",
+			].join("\n"),
+		);
+		const hidden = (label: string) =>
+			`\`${label}:\` is inside a code span and is not read${DECISION_TAIL}`;
+		expect(
+			decisions.map(({ code, line, message }) => [code, line, message]),
+		).toEqual([
+			["entry-field-invalid", 4, hidden("default")],
+			["entry-field-invalid", 8, hidden("since")],
+			["entry-field-invalid", 8, hidden("default")],
+			[
+				"ask-no-since",
+				8,
+				`ASK entry has no \`since: YYYY-MM-DD\`: its age cannot be checked${DECISION_TAIL}`,
+			],
+		]);
+	});
+
 	// Each such promise warns at its line and is still counted open.
 	test("a promise whose due date is not a field warns and stays open", () => {
 		const promises = [

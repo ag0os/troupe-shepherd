@@ -300,6 +300,23 @@ describe("entry field grammar riders", () => {
 		expect(starred.fields.since).toBe("2026-03-07");
 	});
 
+	// A line that would start a field but sits inside a code span is reported, so the entry is not passed in silence.
+	test("reports a field line hidden by a code span", () => {
+		expect(
+			parse(
+				"- **ASK** which branch ships: main or the release branch\n  since: 2026-03-06; asked: 2026-03-06\n  stops: the `deploy job\n  default: 2026-03-07 keep `main`",
+			).problems,
+		).toEqual(["`default:` is inside a code span and is not read"]);
+		expect(
+			parse(
+				"- **ASK** which of `a or b goes out\n  since: 2026-03-06; asked: 2026-03-06\n  default: 2026-03-07 send `a`",
+			).problems,
+		).toEqual([
+			"`since:` is inside a code span and is not read",
+			"`default:` is inside a code span and is not read",
+		]);
+	});
+
 	// A link target ends at a newline: `[a](b` with no `)` on its line is no link.
 	test("a link target with no closing parenthesis on its line is no link", () => {
 		const result = parse(

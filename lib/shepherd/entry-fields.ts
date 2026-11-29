@@ -165,10 +165,16 @@ function scan(raw: string, today: Date): Scan {
 			...masked.matchAll(new RegExp(`;[ \\t]+(${LABELS}):`, "g")),
 		];
 		if (n > 1) {
-			const leading = new RegExp(`^[ \\t]+(?:[-*][ \\t]+)?(${LABELS}):`).exec(
-				masked,
-			);
+			const startsField = new RegExp(`^[ \\t]+(?:[-*][ \\t]+)?(${LABELS}):`);
+			const leading = startsField.exec(masked);
 			if (leading) matches.unshift(leading);
+			else {
+				const hidden = startsField.exec(visible)?.[1];
+				if (hidden)
+					result.problems.push(
+						`\`${hidden}:\` is inside a code span and is not read`,
+					);
+			}
 		}
 		if (!hasField)
 			question.push(visible.slice(0, matches[0]?.index ?? visible.length));
