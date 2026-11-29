@@ -27,14 +27,14 @@ test("decision guide whole section: The entry", () => {
 	);
 });
 
-// The agreed What counts as an ask section is unchanged by the next stage and pinned whole.
+// The agreed What counts as an ask section is pinned whole.
 test("decision guide whole section: What counts as an ask", () => {
 	expect(section(source(), "What counts as an ask")).toBe(
 		"\nAn ask is one message that puts the decision to the user: the first full question, or any later message that raises it, a closing line of open items included. Two mentions in one message are one ask. It counts only when it reached the user: in a session they are using, or through the channel the charter's Cadence names. A message to another agent to pass on counts once that agent confirms it did. Record the day of each ask in `asked:`.\n",
 	);
 });
 
-// The agreed Choosing the default section is unchanged by the next stage and pinned whole.
+// The agreed Choosing the default section is pinned whole.
 test("decision guide whole section: Choosing the default", () => {
 	expect(section(source(), "Choosing the default")).toBe(
 		'\nName a default only when all of these hold: the recommendation rests on a record or a check you can name (core, "Ground what you recommend"); you can undo it yourself in minutes; undoing it loses nothing and spends nothing; and taking it changes nothing and shows nothing outside the machine, whatever a grant covers.\n\n- Cheap to reverse: a wording, a file layout, a library choice on a branch not yet in a pull request, the order of the work, which of two drafts to carry forward while both are kept.\n- Not cheap, so `default: none`: anything sent, posted, pushed, paid, booked, deployed, published, merged or deleted, with or without a grant; an open choice in a pull request; a change to the charter, a module, the workspace configuration or a grant; a migration, or anything that discards data; a choice that you or others will build on before the user is back; anything that rests on a default the user has not yet acknowledged; a decision the charter or a plan reserves; a question of the user\'s taste or judgment, or one they said they would decide.\n\nThe date leaves the user one whole working day after the ask: asked on a Monday, Tuesday is theirs and the default is dated Wednesday; asked on a Friday, it is dated Tuesday. Working days are the ones the charter\'s Cadence names, otherwise Monday to Friday. Say the default and its date in the ask itself: "Unless you say otherwise, on Wednesday 2026-03-04 I stay on Alder."\n\nWhen the user defers a decision to a date of their own ("after the meeting on the 10th"), write `default: none until YYYY-MM-DD: <their words>`. `tool check` stays silent on it until that date. Use this form only for a date the user named.\n',
@@ -48,7 +48,7 @@ test("decision guide whole section: Taking a default", () => {
 	);
 });
 
-// The agreed When the user answers section is unchanged by the next stage and pinned whole.
+// The agreed When the user answers section is pinned whole.
 test("decision guide whole section: When the user answers", () => {
 	expect(section(source(), "When the user answers")).toBe(
 		"\nJournal `decided: <question> -> <option>; since: YYYY-MM-DD`, then replace the entry with what follows from it. The journal line is what lets a review count how long the decision waited, since the entry and its `since:` leave CURRENT.\n",

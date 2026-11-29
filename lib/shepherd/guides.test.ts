@@ -357,3 +357,25 @@ test("core's scheduled work, promise and handoff rules are whole lines", () => {
 	])
 		expect(lines).toContain(line);
 });
+
+// The rules the standing word and scheduled work rest on are whole lines of core.
+test("core's ask before you act, NEXT and dead predecessor rules are whole lines", () => {
+	const lines = readFileSync(join(prompts, "core.md"), "utf8").split("\n");
+	for (const line of [
+		"- **Ask before you act outside the machine.** Local and reversible: do it. Reading from outside (loading a page, a search, a download) is free. Anything that changes something out there or that someone else will see (a message, a post, a push, a payment, a booking, a deploy), and anything that cannot be undone, needs a yes first, every time; one yes does not cover the next. The charter may draw the line elsewhere. When the harness's permission prompts are off, this rule is the only brake.",
+		"- **NEXT**: agreed. Start, or carry on, without asking. Normally one; number them when the user ordered more.",
+		"Taking over from a Shepherd that died without handing off is different: its record stops before its work did. The tell: no handoff brought you here, and the activity line shows work after the last record, or, on Codex or without it, a journal entry or work file is newer than the checkpoint. Recover that work from its session or transcript before your first write, which makes the record look fresh and buries what it never wrote down.",
+	])
+		expect(lines).toContain(line);
+});
+
+// The Hand off section is pinned whole, as the guides are, so a paragraph added to it fails.
+test("core's Hand off section is exactly its five paragraphs", () => {
+	expect(
+		readFileSync(join(prompts, "core.md"), "utf8")
+			.split("\n## Hand off before you degrade\n")[1]
+			?.split("\n## ")[0],
+	).toBe(
+		"\nThe budgets you manage include your own. Once you degrade, every judgment is suspect, including the judgment that everything is fine. Output quality falls off well before a window fills, so hand off at the ceiling on the header's Model line, and read your own usage periodically however the host exposes it.\n\nA session held past its ceiling for a go ahead degrades while it waits, so a handoff at the ceiling runs on a standing word: when nothing is mid-flight, hand off without asking, to a successor on the same harness and model. Name the successor in your last message, so a user who comes back to this session finds it; the successor tells the user in its first message. Any other handoff waits for the user's go ahead. Where the charter's Cadence withdraws the standing word, raise the handoff as you approach the ceiling and wait for the go ahead.\n\nClosing a session cannot be undone. Nothing is mid-flight when the record alone carries all that is in progress: no command, tool call or interactive sequence of yours is running; no delegate runs inside your own session; no act outside the machine is begun and unrecorded; no question or request for a yes that you put to the user is still unanswered and unwritten; and nothing the user asked for in this session is both unfinished and unwritten. A delegate in its own session, with its brief on disk and its name under Live sessions, is carried; the successor reads its report where the brief says it lands. If you cannot clear what is mid-flight before the ceiling, tell the user and ask.\n\nFollow `shepherd tool guide handoff`: bring the record up to date and checkpoint it, start a named successor, and close only once it has shown it sees the state. A handoff drops no `SCHEDULED` entry and no promise: each is carried as written, or journaled as done, kept or released.\n\nTaking over from a Shepherd that died without handing off is different: its record stops before its work did. The tell: no handoff brought you here, and the activity line shows work after the last record, or, on Codex or without it, a journal entry or work file is newer than the checkpoint. Recover that work from its session or transcript before your first write, which makes the record look fresh and buries what it never wrote down.\n",
+	);
+});
