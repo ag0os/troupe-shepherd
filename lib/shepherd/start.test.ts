@@ -477,7 +477,7 @@ const DUE_CURRENT = [
 	"## Promises",
 	"- 2026-10-01 to the user: say when the import finishes",
 	"- 2026-10-01 to the bookkeeper: send the corrected totals; due: 2026-10-05",
-	"",
+	"- 2026-10-01 to the user: the summary; due: 2026-02-30",
 	"## Items",
 	"- **SCHEDULED** renew the sample domain; due: 2026-10-03",
 	"- **ASK** which mail provider sends the receipts: Alder, the one in use, dearer; or Birch, cheaper, with a two day migration that touches every template and",
@@ -492,17 +492,28 @@ const DUE_CURRENT = [
 	"  parked: 2026-09-25",
 	"- **SCHEDULED** file the return; due: 2026-10-09",
 	"- **SCHEDULED** call the registrar",
+	"- **ASK** which font: serif or sans",
+	"  since: 2026-09-20; asked: 2026-09-20",
+	"  default: none: the user chooses",
+	"  parked: 2026-09-25",
+	"- **WAITING** on the printer; due: 2026-10-01",
+	"- **SCHEDULED** send the reminder; due: 2026-10-04; default: 2026-10-02 send it anyway",
+	"  asked: 2026-09-20, 2026-09-25; parked: 2026-09-25",
+	"- **ASK** which colour: blue or green",
+	"  default: 2026-10-04 keep blue",
+	"- **SCHEDULED** pay the invoice; due: 2026-10-06",
 	"",
 ].join("\n");
 const DUE_BODY = [
 	"Listed, not authorized: core, Work tracking, and shepherd tool guide decisions say what each needs.",
 	"SCHEDULED entries due:",
 	"  CURRENT.md:9  due 2026-10-03 (2 days ago)  renew the sample domain",
+	"  CURRENT.md:27  due 2026-10-04 (1 day ago)  send the reminder",
 	"Defaults due:",
 	`  CURRENT.md:10  default 2026-10-04 (1 day ago)  ${QUESTION} -> stay on Alder (one settings line)`,
 	"Promises due:",
 	"  CURRENT.md:6  due 2026-10-05 (today)  2026-10-01 to the bookkeeper: send the corrected totals",
-	"Promises open, not due: 1 (CURRENT.md line 5)",
+	"Promises open, not due: 2 (CURRENT.md lines 5, 7)",
 	"Parked decisions: 1 (CURRENT.md line 15); for you, not for a message",
 ].join("\n");
 const DUE_CODES = ["scheduled-due", "ask-default-due", "promise-due"];
@@ -561,6 +572,7 @@ test("Due lists each due entry whole, counts open promises and parks, and Check 
 		["promise-due", 6],
 		["scheduled-due", 9],
 		["ask-default-due", 10],
+		["scheduled-due", 27],
 	]);
 	const { human, json } = started(f);
 	expect(sectionBody(human, "Due")).toBe(DUE_BODY);
@@ -570,6 +582,16 @@ test("Due lists each due entry whole, counts open promises and parks, and Check 
 	expect(check).toContain(
 		"CURRENT.md:21  SCHEDULED entry has no `due: YYYY-MM-DD`",
 	);
+	// A promise with an invalid due is counted open and reported; a park with one ask is no park;
+	// a due default without `since:` is not under Due and its entry warns under Check (choice 4).
+	expect(check).toContain("CURRENT.md:7  `due: 2026-02-30` is not a date");
+	expect(check).toContain(
+		"CURRENT.md:22  open since 2026-09-20, 15 days ago, past the 3-day window, parked 2026-09-25 with fewer than two asks recorded",
+	);
+	expect(check).toContain(
+		"CURRENT.md:29  ASK entry has no `since: YYYY-MM-DD`",
+	);
+	expect(json.words.findings).toBe(words(check));
 	const shown = findings.filter(
 		({ level, code }) => level !== "info" && !DUE_CODES.includes(code),
 	);
@@ -583,6 +605,7 @@ test("Due lists each due entry whole, counts open promises and parks, and Check 
 		status: "ok",
 		scheduled: [
 			{ line: 9, date: "2026-10-03", age: 2, text: "renew the sample domain" },
+			{ line: 27, date: "2026-10-04", age: 1, text: "send the reminder" },
 		],
 		defaults: [
 			{
@@ -600,7 +623,7 @@ test("Due lists each due entry whole, counts open promises and parks, and Check 
 				text: "2026-10-01 to the bookkeeper: send the corrected totals",
 			},
 		],
-		promisesOpen: { count: 1, lines: [5] },
+		promisesOpen: { count: 2, lines: [5, 7] },
 		parked: { count: 1, lines: [15] },
 	});
 	expect(
@@ -609,6 +632,40 @@ test("Due lists each due entry whole, counts open promises and parks, and Check 
 		),
 	).toEqual(due);
 	expect(json.words.due).toBe(words(DUE_BODY));
+});
+
+// Due and the findings it takes out of Check use the date runStart is given.
+test("Due's ages and the findings left out of Check move with the date", () => {
+	const f = fixture({ "CURRENT.md": DUE_CURRENT });
+	const tomorrow = new Date(f.env.now.getTime() + 86_400_000);
+	const run = (json: boolean) =>
+		runStart(f.workspace, f.tree, f.env, f.config, { json, today: tomorrow })
+			.text;
+	const human = run(false);
+	const due = sectionBody(human, "Due") ?? "";
+	expect(due).toContain(
+		"  CURRENT.md:9  due 2026-10-03 (3 days ago)  renew the sample domain",
+	);
+	expect(due).toContain(
+		"  CURRENT.md:31  due 2026-10-06 (today)  pay the invoice",
+	);
+	expect(due).toContain(
+		"  CURRENT.md:6  due 2026-10-05 (1 day ago)  2026-10-01 to the bookkeeper",
+	);
+	const check = sectionBody(human, "Check") ?? "";
+	expect(check).not.toContain("due 2026-10-06 (today)");
+	expect(
+		JSON.parse(run(true))
+			.findings.filter(({ code }: { code: string }) => code === "scheduled-due")
+			.map(({ line, message }: { line: number; message: string }) => [
+				line,
+				message.split(";")[0],
+			]),
+	).toEqual([
+		[9, "due 2026-10-03 (3 days ago)"],
+		[27, "due 2026-10-04 (2 days ago)"],
+		[31, "due 2026-10-06 (today)"],
+	]);
 });
 
 // Open promises and parked decisions use `line N` for one and `lines N, M` for more; only counts print without the fixed line.

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { localDate } from "./dates";
+import { dueWork } from "./due";
 import { currentPromises, entryFields } from "./entry-fields";
 import { currentItems } from "./query-items";
 
@@ -339,6 +340,23 @@ describe("entry field grammar riders", () => {
 		expect(result.question).toBe("pick [a](b\\");
 	});
 
+	// The `* ` barrier holds for a span that a later backtick would close.
+	test("a starred continuation line stops a span that a later backtick closes", () => {
+		const result = parse(
+			"- **ASK** q\n  * stops: the `deploy\n  * since: 2026-03-07 `main`",
+		);
+		expect(result.fields.since).toBe("2026-03-07 `main`");
+		expect(result.since).toBe("2026-03-07");
+	});
+
+	// A park is read without a valid `since:` (choice 12), and Due counts it.
+	test("a park counts without a valid since", () => {
+		const raw =
+			"- **ASK** q\n  asked: 2026-03-02, 2026-03-03\n  default: none: x\n  parked: 2026-03-04";
+		expect(parse(raw).parked).toBe("2026-03-04");
+		expect(dueWork(`## Items\n${raw}\n`, today).parked).toEqual([2]);
+	});
+
 	// The `asked:` scanner ends a date by the rule the other fields use: a word character or hyphen after it makes it no date.
 	test("an ask date followed by a hyphen or word character is no date", () => {
 		expect(
@@ -437,6 +455,18 @@ describe("promise reader", () => {
 				"## Promises\n- 2026-03-01 to the client: send the audit; due: 2026-03-02\n",
 			)[0]?.problems,
 		).toEqual([]);
+	});
+
+	// The heading is read in any case, a level 1 heading ends the section, and a `* ` bullet is a promise.
+	test("reads a lower case heading and a starred bullet, and stops at a level 1 heading", () => {
+		expect(
+			promises(
+				"## promises\n- 2026-03-01 to the user: a\n* 2026-03-01 to the user: b\n# Notes\n- 2026-03-01 to the user: c\n",
+			).map(({ line, text }) => [line, text]),
+		).toEqual([
+			[2, "2026-03-01 to the user: a"],
+			[3, "2026-03-01 to the user: b"],
+		]);
 	});
 
 	test("a CURRENT without the section, or with an empty one, has no promises", () => {
