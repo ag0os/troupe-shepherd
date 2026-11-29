@@ -154,7 +154,7 @@ An open decision costs the user attention each time it is raised and the work ea
 - **After two asks, stop asking.** \`asked:\` holds the day of each message that raised it, a closing line included. After two unanswered, stop raising it: a dated default is taken on its date; without one, park it: keep its full content in the entry or its STATUS, add \`parked:\` and the day, and leave it out of your messages until the user asks what is open, what it stops turns urgent and you say so once, or a regular report the charter's Cadence names brings it once.
 - **A promise is kept or released.** What you say you will do later, to the user or anyone else, that no entry carries goes under \`## Promises\` in that turn. Keep it, or be released by whoever you made it to; journal which, then remove the line.
 
-Before your first default, park or promise in a workspace, read \`shepherd tool guide decisions\`.
+Before your first default, park or promise in a session, read \`shepherd tool guide decisions\`.
 
 ### Docs
 
@@ -184,7 +184,7 @@ A session held past its ceiling for a go ahead degrades while it waits, so a han
 
 Closing a session cannot be undone. Nothing is mid-flight when the record alone carries all that is in progress: no command, tool call or interactive sequence of yours is running; no delegate runs inside your own session; no act outside the machine is begun and unrecorded; no question or request for a yes that you put to the user is still unanswered and unwritten; and nothing the user asked for in this session is both unfinished and unwritten. A delegate in its own session, with its brief on disk and its name under Live sessions, is carried; the successor reads its report where the brief says it lands. If you cannot clear what is mid-flight before the ceiling, tell the user and ask.
 
-Follow \`shepherd tool guide handoff\`: bring the record up to date and checkpoint it, start a named successor, and close only once it has shown it sees the state. A handoff drops no \`SCHEDULED\` entry and no promise: each is carried as written, or journaled as done, kept or released.
+Follow \`shepherd tool guide handoff\`: bring the record up to date and checkpoint it, start a named successor, and close only once it has shown it sees the state. A handoff drops no \`SCHEDULED\` entry, no \`ASK\` entry and no promise: each is carried as written, or journaled as done, decided, kept or released.
 
 Taking over from a Shepherd that died without handing off is different: its record stops before its work did. The tell: no handoff brought you here, and the activity line shows work after the last record, or, on Codex or without it, a journal entry or work file is newer than the checkpoint. Recover that work from its session or transcript before your first write, which makes the record look fresh and buries what it never wrote down.
 
@@ -463,7 +463,7 @@ An open decision costs the user attention each time it is raised and the work ea
 - **After two asks, stop asking.** \`asked:\` holds the day of each message that raised it, a closing line included. After two unanswered, stop raising it: a dated default is taken on its date; without one, park it: keep its full content in the entry or its STATUS, add \`parked:\` and the day, and leave it out of your messages until the user asks what is open, what it stops turns urgent and you say so once, or a regular report the charter's Cadence names brings it once.
 - **A promise is kept or released.** What you say you will do later, to the user or anyone else, that no entry carries goes under \`## Promises\` in that turn. Keep it, or be released by whoever you made it to; journal which, then remove the line.
 
-Before your first default, park or promise in a workspace, read \`shepherd tool guide decisions\`.
+Before your first default, park or promise in a session, read \`shepherd tool guide decisions\`.
 
 ### Docs
 
@@ -493,7 +493,7 @@ A session held past its ceiling for a go ahead degrades while it waits, so a han
 
 Closing a session cannot be undone. Nothing is mid-flight when the record alone carries all that is in progress: no command, tool call or interactive sequence of yours is running; no delegate runs inside your own session; no act outside the machine is begun and unrecorded; no question or request for a yes that you put to the user is still unanswered and unwritten; and nothing the user asked for in this session is both unfinished and unwritten. A delegate in its own session, with its brief on disk and its name under Live sessions, is carried; the successor reads its report where the brief says it lands. If you cannot clear what is mid-flight before the ceiling, tell the user and ask.
 
-Follow \`shepherd tool guide handoff\`: bring the record up to date and checkpoint it, start a named successor, and close only once it has shown it sees the state. A handoff drops no \`SCHEDULED\` entry and no promise: each is carried as written, or journaled as done, kept or released.
+Follow \`shepherd tool guide handoff\`: bring the record up to date and checkpoint it, start a named successor, and close only once it has shown it sees the state. A handoff drops no \`SCHEDULED\` entry, no \`ASK\` entry and no promise: each is carried as written, or journaled as done, decided, kept or released.
 
 Taking over from a Shepherd that died without handing off is different: its record stops before its work did. The tell: no handoff brought you here, and the activity line shows work after the last record, or, on Codex or without it, a journal entry or work file is newer than the checkpoint. Recover that work from its session or transcript before your first write, which makes the record look fresh and buries what it never wrote down.
 
@@ -758,7 +758,7 @@ An open decision costs the user attention each time it is raised and the work ea
 - **After two asks, stop asking.** \`asked:\` holds the day of each message that raised it, a closing line included. After two unanswered, stop raising it: a dated default is taken on its date; without one, park it: keep its full content in the entry or its STATUS, add \`parked:\` and the day, and leave it out of your messages until the user asks what is open, what it stops turns urgent and you say so once, or a regular report the charter's Cadence names brings it once.
 - **A promise is kept or released.** What you say you will do later, to the user or anyone else, that no entry carries goes under \`## Promises\` in that turn. Keep it, or be released by whoever you made it to; journal which, then remove the line.
 
-Before your first default, park or promise in a workspace, read \`shepherd tool guide decisions\`.
+Before your first default, park or promise in a session, read \`shepherd tool guide decisions\`.
 
 ### Docs
 
@@ -788,7 +788,7 @@ A session held past its ceiling for a go ahead degrades while it waits, so a han
 
 Closing a session cannot be undone. Nothing is mid-flight when the record alone carries all that is in progress: no command, tool call or interactive sequence of yours is running; no delegate runs inside your own session; no act outside the machine is begun and unrecorded; no question or request for a yes that you put to the user is still unanswered and unwritten; and nothing the user asked for in this session is both unfinished and unwritten. A delegate in its own session, with its brief on disk and its name under Live sessions, is carried; the successor reads its report where the brief says it lands. If you cannot clear what is mid-flight before the ceiling, tell the user and ask.
 
-Follow \`shepherd tool guide handoff\`: bring the record up to date and checkpoint it, start a named successor, and close only once it has shown it sees the state. A handoff drops no \`SCHEDULED\` entry and no promise: each is carried as written, or journaled as done, kept or released.
+Follow \`shepherd tool guide handoff\`: bring the record up to date and checkpoint it, start a named successor, and close only once it has shown it sees the state. A handoff drops no \`SCHEDULED\` entry, no \`ASK\` entry and no promise: each is carried as written, or journaled as done, decided, kept or released.
 
 Taking over from a Shepherd that died without handing off is different: its record stops before its work did. The tell: no handoff brought you here, and the activity line shows work after the last record, or, on Codex or without it, a journal entry or work file is newer than the checkpoint. Recover that work from its session or transcript before your first write, which makes the record look fresh and buries what it never wrote down.
 
@@ -1088,7 +1088,7 @@ An open decision costs the user attention each time it is raised and the work ea
 - **After two asks, stop asking.** \`asked:\` holds the day of each message that raised it, a closing line included. After two unanswered, stop raising it: a dated default is taken on its date; without one, park it: keep its full content in the entry or its STATUS, add \`parked:\` and the day, and leave it out of your messages until the user asks what is open, what it stops turns urgent and you say so once, or a regular report the charter's Cadence names brings it once.
 - **A promise is kept or released.** What you say you will do later, to the user or anyone else, that no entry carries goes under \`## Promises\` in that turn. Keep it, or be released by whoever you made it to; journal which, then remove the line.
 
-Before your first default, park or promise in a workspace, read \`shepherd tool guide decisions\`.
+Before your first default, park or promise in a session, read \`shepherd tool guide decisions\`.
 
 ### Docs
 
@@ -1118,7 +1118,7 @@ A session held past its ceiling for a go ahead degrades while it waits, so a han
 
 Closing a session cannot be undone. Nothing is mid-flight when the record alone carries all that is in progress: no command, tool call or interactive sequence of yours is running; no delegate runs inside your own session; no act outside the machine is begun and unrecorded; no question or request for a yes that you put to the user is still unanswered and unwritten; and nothing the user asked for in this session is both unfinished and unwritten. A delegate in its own session, with its brief on disk and its name under Live sessions, is carried; the successor reads its report where the brief says it lands. If you cannot clear what is mid-flight before the ceiling, tell the user and ask.
 
-Follow \`shepherd tool guide handoff\`: bring the record up to date and checkpoint it, start a named successor, and close only once it has shown it sees the state. A handoff drops no \`SCHEDULED\` entry and no promise: each is carried as written, or journaled as done, kept or released.
+Follow \`shepherd tool guide handoff\`: bring the record up to date and checkpoint it, start a named successor, and close only once it has shown it sees the state. A handoff drops no \`SCHEDULED\` entry, no \`ASK\` entry and no promise: each is carried as written, or journaled as done, decided, kept or released.
 
 Taking over from a Shepherd that died without handing off is different: its record stops before its work did. The tell: no handoff brought you here, and the activity line shows work after the last record, or, on Codex or without it, a journal entry or work file is newer than the checkpoint. Recover that work from its session or transcript before your first write, which makes the record look fresh and buries what it never wrote down.
 
@@ -1397,7 +1397,7 @@ An open decision costs the user attention each time it is raised and the work ea
 - **After two asks, stop asking.** \`asked:\` holds the day of each message that raised it, a closing line included. After two unanswered, stop raising it: a dated default is taken on its date; without one, park it: keep its full content in the entry or its STATUS, add \`parked:\` and the day, and leave it out of your messages until the user asks what is open, what it stops turns urgent and you say so once, or a regular report the charter's Cadence names brings it once.
 - **A promise is kept or released.** What you say you will do later, to the user or anyone else, that no entry carries goes under \`## Promises\` in that turn. Keep it, or be released by whoever you made it to; journal which, then remove the line.
 
-Before your first default, park or promise in a workspace, read \`shepherd tool guide decisions\`.
+Before your first default, park or promise in a session, read \`shepherd tool guide decisions\`.
 
 ### Docs
 
@@ -1427,7 +1427,7 @@ A session held past its ceiling for a go ahead degrades while it waits, so a han
 
 Closing a session cannot be undone. Nothing is mid-flight when the record alone carries all that is in progress: no command, tool call or interactive sequence of yours is running; no delegate runs inside your own session; no act outside the machine is begun and unrecorded; no question or request for a yes that you put to the user is still unanswered and unwritten; and nothing the user asked for in this session is both unfinished and unwritten. A delegate in its own session, with its brief on disk and its name under Live sessions, is carried; the successor reads its report where the brief says it lands. If you cannot clear what is mid-flight before the ceiling, tell the user and ask.
 
-Follow \`shepherd tool guide handoff\`: bring the record up to date and checkpoint it, start a named successor, and close only once it has shown it sees the state. A handoff drops no \`SCHEDULED\` entry and no promise: each is carried as written, or journaled as done, kept or released.
+Follow \`shepherd tool guide handoff\`: bring the record up to date and checkpoint it, start a named successor, and close only once it has shown it sees the state. A handoff drops no \`SCHEDULED\` entry, no \`ASK\` entry and no promise: each is carried as written, or journaled as done, decided, kept or released.
 
 Taking over from a Shepherd that died without handing off is different: its record stops before its work did. The tell: no handoff brought you here, and the activity line shows work after the last record, or, on Codex or without it, a journal entry or work file is newer than the checkpoint. Recover that work from its session or transcript before your first write, which makes the record look fresh and buries what it never wrote down.
 
@@ -1692,7 +1692,7 @@ An open decision costs the user attention each time it is raised and the work ea
 - **After two asks, stop asking.** \`asked:\` holds the day of each message that raised it, a closing line included. After two unanswered, stop raising it: a dated default is taken on its date; without one, park it: keep its full content in the entry or its STATUS, add \`parked:\` and the day, and leave it out of your messages until the user asks what is open, what it stops turns urgent and you say so once, or a regular report the charter's Cadence names brings it once.
 - **A promise is kept or released.** What you say you will do later, to the user or anyone else, that no entry carries goes under \`## Promises\` in that turn. Keep it, or be released by whoever you made it to; journal which, then remove the line.
 
-Before your first default, park or promise in a workspace, read \`shepherd tool guide decisions\`.
+Before your first default, park or promise in a session, read \`shepherd tool guide decisions\`.
 
 ### Docs
 
@@ -1722,7 +1722,7 @@ A session held past its ceiling for a go ahead degrades while it waits, so a han
 
 Closing a session cannot be undone. Nothing is mid-flight when the record alone carries all that is in progress: no command, tool call or interactive sequence of yours is running; no delegate runs inside your own session; no act outside the machine is begun and unrecorded; no question or request for a yes that you put to the user is still unanswered and unwritten; and nothing the user asked for in this session is both unfinished and unwritten. A delegate in its own session, with its brief on disk and its name under Live sessions, is carried; the successor reads its report where the brief says it lands. If you cannot clear what is mid-flight before the ceiling, tell the user and ask.
 
-Follow \`shepherd tool guide handoff\`: bring the record up to date and checkpoint it, start a named successor, and close only once it has shown it sees the state. A handoff drops no \`SCHEDULED\` entry and no promise: each is carried as written, or journaled as done, kept or released.
+Follow \`shepherd tool guide handoff\`: bring the record up to date and checkpoint it, start a named successor, and close only once it has shown it sees the state. A handoff drops no \`SCHEDULED\` entry, no \`ASK\` entry and no promise: each is carried as written, or journaled as done, decided, kept or released.
 
 Taking over from a Shepherd that died without handing off is different: its record stops before its work did. The tell: no handoff brought you here, and the activity line shows work after the last record, or, on Codex or without it, a journal entry or work file is newer than the checkpoint. Recover that work from its session or transcript before your first write, which makes the record look fresh and buries what it never wrote down.
 
@@ -2022,7 +2022,7 @@ An open decision costs the user attention each time it is raised and the work ea
 - **After two asks, stop asking.** \`asked:\` holds the day of each message that raised it, a closing line included. After two unanswered, stop raising it: a dated default is taken on its date; without one, park it: keep its full content in the entry or its STATUS, add \`parked:\` and the day, and leave it out of your messages until the user asks what is open, what it stops turns urgent and you say so once, or a regular report the charter's Cadence names brings it once.
 - **A promise is kept or released.** What you say you will do later, to the user or anyone else, that no entry carries goes under \`## Promises\` in that turn. Keep it, or be released by whoever you made it to; journal which, then remove the line.
 
-Before your first default, park or promise in a workspace, read \`shepherd tool guide decisions\`.
+Before your first default, park or promise in a session, read \`shepherd tool guide decisions\`.
 
 ### Docs
 
@@ -2052,7 +2052,7 @@ A session held past its ceiling for a go ahead degrades while it waits, so a han
 
 Closing a session cannot be undone. Nothing is mid-flight when the record alone carries all that is in progress: no command, tool call or interactive sequence of yours is running; no delegate runs inside your own session; no act outside the machine is begun and unrecorded; no question or request for a yes that you put to the user is still unanswered and unwritten; and nothing the user asked for in this session is both unfinished and unwritten. A delegate in its own session, with its brief on disk and its name under Live sessions, is carried; the successor reads its report where the brief says it lands. If you cannot clear what is mid-flight before the ceiling, tell the user and ask.
 
-Follow \`shepherd tool guide handoff\`: bring the record up to date and checkpoint it, start a named successor, and close only once it has shown it sees the state. A handoff drops no \`SCHEDULED\` entry and no promise: each is carried as written, or journaled as done, kept or released.
+Follow \`shepherd tool guide handoff\`: bring the record up to date and checkpoint it, start a named successor, and close only once it has shown it sees the state. A handoff drops no \`SCHEDULED\` entry, no \`ASK\` entry and no promise: each is carried as written, or journaled as done, decided, kept or released.
 
 Taking over from a Shepherd that died without handing off is different: its record stops before its work did. The tell: no handoff brought you here, and the activity line shows work after the last record, or, on Codex or without it, a journal entry or work file is newer than the checkpoint. Recover that work from its session or transcript before your first write, which makes the record look fresh and buries what it never wrote down.
 

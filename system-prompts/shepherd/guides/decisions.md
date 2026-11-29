@@ -52,7 +52,7 @@ When the user defers a decision to a date of their own ("after the meeting on th
 6. Replace the entry with what follows from it, marked `(default, YYYY-MM-DD)` until the user has answered, and where the item's STATUS records the choice, mark it there too.
 7. Open your next message to the user with one line: what you took, on what date, and how to undo it.
 
-The user has answered when they reply to that line or give an instruction that names its result.
+The user has answered when their reply speaks to that line or they give an instruction that names its result.
 
 If the user reverses it, undo it and journal `default reversed: <question>`.
 
