@@ -152,12 +152,13 @@ describe("runTool usage and validation", () => {
 });
 
 describe("runTool guide", () => {
-	test("lists all four guides with their purpose lines", async () => {
+	test("lists all five guides with their purpose lines", async () => {
 		const { env } = fixture();
 		expect(await runTool(["guide"], {}, env)).toEqual({
 			text: [
 				"charter: the init conversation's questions and the charter's shape",
-				"decisions: the ASK entry's fields with examples, defaults, the two ask limit and parking",
+				"decisions: the ASK entry's fields with examples, defaults, the two ask limit, parking and promises",
+				"handoff: the handoff steps, what mid-flight means and what the user is told",
 				"memory: the memory file format and what each type holds",
 				"tools: generic traps in Claude Code delegates, the Codex CLI and the shell",
 				"",
@@ -167,7 +168,7 @@ describe("runTool guide", () => {
 		});
 	});
 
-	for (const name of ["charter", "decisions", "memory", "tools"]) {
+	for (const name of ["charter", "decisions", "handoff", "memory", "tools"]) {
 		test(`prints ${name} byte for byte`, async () => {
 			const { env } = fixture();
 			const output = await runTool(["guide", name], {}, env);
@@ -187,7 +188,7 @@ describe("runTool guide", () => {
 	test("rejects unknown names and extra positionals", async () => {
 		const { env } = fixture();
 		expect(await runTool(["guide", "missing"], {}, env)).toEqual({
-			text: 'shepherd: no guide named "missing"; guides: charter, decisions, memory, tools\n',
+			text: 'shepherd: no guide named "missing"; guides: charter, decisions, handoff, memory, tools\n',
 			code: 2,
 			stream: "stderr",
 		});

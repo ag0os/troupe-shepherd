@@ -820,7 +820,8 @@ describe("tool surface", () => {
 					0,
 					[
 						"charter: the init conversation's questions and the charter's shape",
-						"decisions: the ASK entry's fields with examples, defaults, the two ask limit and parking",
+						"decisions: the ASK entry's fields with examples, defaults, the two ask limit, parking and promises",
+						"handoff: the handoff steps, what mid-flight means and what the user is told",
 						"memory: the memory file format and what each type holds",
 						"tools: generic traps in Claude Code delegates, the Codex CLI and the shell",
 						"",

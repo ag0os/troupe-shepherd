@@ -9,29 +9,21 @@ const source = () =>
 	);
 const section = (text: string, heading: string) =>
 	text.split(`## ${heading}\n`)[1]?.split(/\n## /)[0];
+/** A section from its heading at a line start, so an indented example heading stays inside it. */
+const part = (text: string, heading: string) =>
+	text.split(`\n## ${heading}\n`)[1]?.split("\n## ")[0];
 
-// Complete limit lines in Opening; the next stage changes this section.
-test("decision guide limit lines: Opening", () => {
-	const lines = source().split("\n");
-	expect(lines).toContain(
-		'These moves exist only under core\'s subsection "Open decisions". If your prompt has no such subsection, you launched before it: add the fields, take no default.',
-	);
-	expect(lines).toContain(
-		"Core has the rules. This guide has the entry's shape, worked examples and the steps for each move. The names in the examples are made up.",
+// The opening, title included, is pinned whole: it says where the moves exist.
+test("decision guide whole section: Opening", () => {
+	expect(source().split("\n## ")[0]).toBe(
+		"# Guide: open decisions, defaults, parking and promises\n\nThese moves exist only under core's subsection \"Open decisions and promises\". If your prompt has no such subsection, you launched before it: add the fields, take no default and start nothing by date.\n\nCore has the rules. This guide has the entry's shape, worked examples and the steps for each move. The names in the examples are made up.\n",
 	);
 });
 
-// Complete limit lines in The entry; the next stage changes this section.
-test("decision guide limit lines: The entry", () => {
-	const lines = source().split("\n");
-	expect(lines).toContain(
-		"An open decision is one `ASK` entry in `CURRENT.md`, never only a line under Next session or in a STATUS, and never a `WAITING` on the user. Its question and options come first, complete enough to answer without opening anything. Its fields follow, each `label: value`, at the start of an indented line or after a semicolon:",
-	);
-	expect(lines).toContain(
-		"Labels are lowercase, dates are `YYYY-MM-DD` from `date`, and the first use of a label in an entry is the one that counts.",
-	);
-	expect(lines).toContain(
-		"A choice a module already leaves to you, such as an implementation choice that goes ahead as a proposal in a pull request, is not an open decision and gets no entry. Once such a choice is open in a pull request, only the user settles it.",
+// The entry is pinned whole: the entry's shape and who reads each field.
+test("decision guide whole section: The entry", () => {
+	expect(part(source(), "The entry")).toBe(
+		"\nAn open decision is one `ASK` entry in `CURRENT.md`, never only a line under Next session or in a STATUS, and never a `WAITING` on the user. Its question and options come first, complete enough to answer without opening anything. Its fields follow, each `label: value`, at the start of an indented line or after a semicolon:\n\n    - **ASK** [receipts](work/in-progress/receipts/STATUS.md): which mail provider sends the receipts: Alder, the one in use, dearer; or Birch, cheaper, with a two day migration\n      since: 2026-03-02; asked: 2026-03-02\n      stops: the receipts item; nothing else\n      default: 2026-03-04 stay on Alder (one settings line, nothing sent yet)\n\n| Field | Holds | Read by |\n|---|---|---|\n| `since:` | the day the decision was first put to the user | `tool check` |\n| `asked:` | the day of each message that raised it; two asks on one day are that day written twice | you, for the two ask limit; `tool check`, for a park |\n| `stops:` | what is held behind it, or `nothing` | the user |\n| `default:` | a date and what happens then, or `none:` and why it waits | `tool check`, `tool start` |\n| `parked:` | the day you stopped asking | `tool check`, `tool start` |\n\nA `SCHEDULED` entry carries `due: YYYY-MM-DD` the same way. Labels are lowercase, dates are `YYYY-MM-DD` from `date`, and the first use of a label in an entry is the one that counts.\n\nA choice a module already leaves to you, such as an implementation choice that goes ahead as a proposal in a pull request, is not an open decision and gets no entry. Once such a choice is open in a pull request, only the user settles it.\n",
 	);
 });
 
@@ -49,33 +41,10 @@ test("decision guide whole section: Choosing the default", () => {
 	);
 });
 
-// Complete limit lines in Taking a default; the next stage changes this section.
-test("decision guide limit lines: Taking a default", () => {
-	const lines = source().split("\n");
-	expect(lines).toContain(
-		"`tool check` warns on a default from its date, and `tool start` shows the warning. Being listed is not the permission; core's rule is, and these are its steps.",
-	);
-	expect(lines).toContain(
-		"1. Confirm the user has taken a turn in this workspace since the ask and left it unanswered. A turn is any message from the user to a Shepherd of this workspace. If none came, wait; a user who has not been here has not been silent. When they take a turn without answering, journal `seen, unanswered: <question>`, so a later session can tell.",
-	);
-	expect(lines).toContain(
-		'2. Confirm that nothing the user said since bears on it. An answer you missed is not silence, and neither is "let me think about it".',
-	);
-	expect(lines).toContain(
-		"3. Confirm the ground still holds, and that it rests on no other default they have not acknowledged. If either fails, do not take it: date it again once, with the reason in the entry, or set `default: none`. A default that would move a second time becomes `default: none`.",
-	);
-	expect(lines).toContain("4. Do it.");
-	expect(lines).toContain(
-		"5. Journal `default taken: <question> -> <option>; since: YYYY-MM-DD; undo: <how>`.",
-	);
-	expect(lines).toContain(
-		"6. Replace the entry with what follows from it, and where the item's STATUS records the choice, mark it `(default, YYYY-MM-DD)`.",
-	);
-	expect(lines).toContain(
-		"7. Open your next message to the user with one line: what you took, on what date, and how to undo it.",
-	);
-	expect(lines).toContain(
-		"If the user reverses it, undo it and journal `default reversed: <question>`.",
+// Taking a default is pinned whole, with the owner's rulings on the mark of a default taken and on what a turn is.
+test("decision guide whole section: Taking a default", () => {
+	expect(part(source(), "Taking a default")).toBe(
+		"\n`tool start` lists a default under Due from its date, and `tool check` warns on it. Being listed is not the permission; core's rule is, and these are its steps.\n\n1. Confirm the user has taken a turn in this workspace since the ask and left it unanswered. A turn is a message the user typed to a Shepherd of this workspace after the ask was in front of them: in the session that showed it, or after you restated it. If none came, wait; a user who has not been here has not been silent. When they take a turn without answering, journal `seen, unanswered: <question>`, so a later session can tell.\n2. Confirm that nothing the user said since bears on it. An answer you missed is not silence, and neither is \"let me think about it\".\n3. Confirm the ground still holds, and that it rests on no other default they have not acknowledged. If either fails, do not take it: date it again once, with the reason in the entry, or set `default: none`. A default that would move a second time becomes `default: none`.\n4. Do it.\n5. Journal `default taken: <question> -> <option>; since: YYYY-MM-DD; undo: <how>`.\n6. Replace the entry with what follows from it, marked `(default, YYYY-MM-DD)` until the user has answered, and where the item's STATUS records the choice, mark it there too.\n7. Open your next message to the user with one line: what you took, on what date, and how to undo it.\n\nThe user has answered when they reply to that line or give an instruction that names its result.\n\nIf the user reverses it, undo it and journal `default reversed: <question>`.\n",
 	);
 });
 
@@ -86,38 +55,30 @@ test("decision guide whole section: When the user answers", () => {
 	);
 });
 
-// Complete limit lines in After two asks; the next stage changes this section.
-test("decision guide limit lines: After two asks", () => {
-	const lines = source().split("\n");
-	expect(lines).toContain(
-		'An inherited entry keeps its count: a new session does not start again at zero, and tests the question before spending an ask on it (core, "An inherited open question is a claim").',
-	);
-	expect(lines).toContain(
-		"After the second ask with no answer, stop raising it:",
-	);
-	expect(lines).toContain(
-		"- With a dated default: it is taken on its date, by the steps above, not sooner.",
-	);
-	expect(lines).toContain(
-		"- With `default: none`: park it. Put the whole question, each option with what it costs, your recommendation if you have a grounded one, and the evidence in the item's STATUS under `## State`, or in the entry itself when it has no directory. Add `parked: YYYY-MM-DD`. From then on leave it out of every message, closing lines included.",
-	);
-	expect(lines).toContain(
-		"A parked decision comes back in three cases only: the user asks what is open, and you give it whole; what it stops turns urgent, and you say once what changed; or the charter's Cadence names a regular report, and it appears there once. Where the charter names no such report, there is no third case.",
+// After two asks is pinned whole: the park and the parked count.
+test("decision guide whole section: After two asks", () => {
+	expect(part(source(), "After two asks")).toBe(
+		"\nAn inherited entry keeps its count: a new session does not start again at zero, and tests the question before spending an ask on it (core, \"An inherited open question is a claim\").\n\nAfter the second ask with no answer, stop raising it:\n\n- With a dated default: it is taken on its date, by the steps above, not sooner.\n- With `default: none`: park it. Put the whole question, each option with what it costs, your recommendation if you have a grounded one, and the evidence in the item's STATUS under `## State`, or in the entry itself when it has no directory. Add `parked: YYYY-MM-DD`. From then on leave it out of every message, closing lines included.\n\n      - **ASK** [invoice-layout](work/in-progress/invoice-layout/STATUS.md): which invoice layout goes to the client: the compact one or the itemised one\n        since: 2026-03-02; asked: 2026-03-02, 2026-03-05\n        stops: the first invoice run\n        default: none: the client sees it\n        parked: 2026-03-05\n\nA parked decision comes back in three cases only: the user asks what is open, and you give it whole; what it stops turns urgent, and you say once what changed; or the charter's Cadence names a regular report, and it appears there once. Where the charter names no such report, there is no third case. `tool start` counts parked decisions for you at every session start, so that a park is never forgotten; the count is not a reason to raise one.\n",
 	);
 });
 
-// Complete limit lines in At the checkpoint; the next stage changes this section.
-test("decision guide limit lines: At the checkpoint", () => {
-	const lines = source().split("\n");
-	expect(lines).toContain(
-		'The checkpoint compares CURRENT line by line, so a field you changed (a day added to `asked:`, a default dated again, a park) shows as a dropped line beside any line you really removed. Read the list for what matters: a `SCHEDULED` entry, a whole `ASK`. The reason you give `--accept-dropped` names each entry that left and why ("field updates on two open decisions"). Never accept a list you have not read because most of it is fields.',
+// Promises is pinned whole; its example holds an indented heading of the same name.
+test("decision guide whole section: Promises", () => {
+	expect(part(source(), "Promises")).toBe(
+		'\nA promise is anything you told the user or a third party you would do later that no entry\'s own line already carries: "I will tell you when the import finishes", "you will have the summary on Thursday". Write it under `## Promises` in the turn you make it, and add `due:` when it has a date. Leave the section out when there is no promise.\n\n    ## Promises\n    - 2026-03-03 to the user: say when the import finishes\n    - 2026-03-03 to the client\'s bookkeeper: send the corrected totals; due: 2026-03-06\n\n`tool start` lists a promise under Due from its date and counts the others. When you keep one, journal `promise kept: <what>` and remove the line. When you cannot, ask whoever you made it to for a release or a new date, journal `promise released: <what>, by <whom>`, and remove the line or date it again. A line removed with neither journal entry is a dropped promise.\n',
 	);
 });
 
-// Complete limit lines in Older entries; the next stage changes this section.
-test("decision guide limit lines: Older entries", () => {
-	const lines = source().split("\n");
-	expect(lines).toContain(
-		'An entry written before these fields existed is still read as an entry. When `tool check` warns on an older entry, add `since:` and `asked:` from the journal; when it does not show them, use the oldest date the record gives and add `(by the record)`. Test that the question is still open (core, "An inherited open question is a claim"). With two or more asks recorded, park it and send no message. Otherwise name a default only in the next message that raises the question on its own, never in a list of entries, and write `default: none: not yet named` until then. An open decision that lives only under Next session, in a STATUS, or as a `WAITING` on the user gets an `ASK` entry when you next touch it.',
+// At the checkpoint is pinned whole: what the dropped list is read for.
+test("decision guide whole section: At the checkpoint", () => {
+	expect(part(source(), "At the checkpoint")).toBe(
+		'\nThe checkpoint compares CURRENT line by line, so a field you changed (a day added to `asked:`, a default dated again, a park) shows as a dropped line beside any line you really removed. Read the list for what matters: a promise, a `SCHEDULED` entry, a whole `ASK`. The reason you give `--accept-dropped` names each promise or entry that left and why ("promise kept: corrected totals sent; field updates on two open decisions"). Never accept a list you have not read because most of it is fields.\n',
+	);
+});
+
+// Older entries is pinned whole: the transition, SCHEDULED entries included.
+test("decision guide whole section: Older entries", () => {
+	expect(part(source(), "Older entries")).toBe(
+		'\nAn entry written before these fields existed is still read as an entry. When `tool check` warns on an older entry, add `since:` and `asked:` from the journal; when it does not show them, use the oldest date the record gives and add `(by the record)`. Test that the question is still open (core, "An inherited open question is a claim"). With two or more asks recorded, park it and send no message. Otherwise name a default only in the next message that raises the question on its own, never in a list of entries, and write `default: none: not yet named` until then. A `SCHEDULED` entry without `due:` gets its date from the record the same way, and when the record has none, ask. An open decision that lives only under Next session, in a STATUS, or as a `WAITING` on the user gets an `ASK` entry when you next touch it.\n',
 	);
 });
