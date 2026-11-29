@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { localDate } from "./dates";
-import { entryFields } from "./entry-fields";
+import { currentPromises, entryFields } from "./entry-fields";
 import { currentItems } from "./query-items";
 
 const today = localDate("2026-03-08");
@@ -147,7 +147,7 @@ describe("entry field grammar", () => {
 		).toEqual(["`since: [tomorrow](notes.md)` is not a date"]);
 	});
 
-	// A link target that spans a line break leaves the later offsets in place.
+	// A link opened and left unclosed on one line is no link; a linked value on the next line is still quoted as written.
 	test("quotes a linked since after a target that wraps a line", () => {
 		expect(
 			parse(
@@ -279,5 +279,144 @@ describe("entry field grammar", () => {
 		expect(parse("- **ASK** choice; default: someday").problems).toEqual([
 			"`default:` needs a date or `none`",
 		]);
+	});
+});
+
+describe("entry field grammar riders", () => {
+	// A code span's reach ends at a continuation line that starts, after its indentation, with `- ` or `* `.
+	test("a code span left open stops at the next bulleted continuation line", () => {
+		const result = parse(
+			"- **ASK** q\n  - since: 2026-03-07\n  - stops: the `deploy\n  - default: 2026-03-08 keep `main`",
+		);
+		expect(result.fields).toEqual({
+			since: "2026-03-07",
+			stops: "the `deploy",
+			default: "2026-03-08 keep `main`",
+		});
+		expect(result.default).toEqual({ kind: "dated", date: "2026-03-08" });
+		const starred = parse(
+			"- **ASK** q\n  * stops: the `deploy\n  * since: 2026-03-07",
+		);
+		expect(starred.fields.since).toBe("2026-03-07");
+	});
+
+	// A link target ends at a newline: `[a](b` with no `)` on its line is no link.
+	test("a link target with no closing parenthesis on its line is no link", () => {
+		const result = parse(
+			"- **ASK** pick arr[0](the first\n    since: 2026-03-02\n    default: 2026-03-04 take option a) the compact one",
+		);
+		expect(result.fields).toEqual({
+			since: "2026-03-02",
+			default: "2026-03-04 take option a) the compact one",
+		});
+		expect(result.question).toBe("pick arr[0](the first");
+	});
+
+	// The `asked:` scanner ends a date by the rule the other fields use: a word character or hyphen after it makes it no date.
+	test("an ask date followed by a hyphen or word character is no date", () => {
+		expect(
+			parse("- **ASK** q\n  since: 2026-03-01; asked: 2026-03-02-extra")
+				.problems,
+		).toEqual(["`asked:` holds no date"]);
+		const underscore = parse(
+			"- **ASK** q\n  since: 2026-03-01; asked: 2026-03-02_x, 2026-03-03",
+		);
+		expect(underscore.asked).toEqual(["2026-03-03"]);
+		expect(underscore.problems).toEqual([]);
+	});
+});
+
+describe("promise reader", () => {
+	const promises = (text: string) => currentPromises(text, today);
+
+	// A promise is a top level bullet under `## Promises`, outside fences, up to the next level 1 or 2 heading.
+	test("reads each top level bullet of the section with its continuation lines", () => {
+		const text = [
+			"Updated: 2026-03-08 09:00, sample",
+			"",
+			"## Promises",
+			"- 2026-03-03 to the user: say when the import finishes",
+			"- 2026-03-03 to the client's bookkeeper: send the corrected totals; due: 2026-03-06",
+			"  - and the receipts",
+			"",
+			"### a level three heading stays inside",
+			"- 2026-03-04 to the user: the third",
+			"",
+			"## Items",
+			"- **NEXT** not a promise; due: 2026-03-01",
+			"",
+		].join("\n");
+		expect(promises(text)).toEqual([
+			{
+				line: 4,
+				endLine: 4,
+				made: "2026-03-03",
+				text: "2026-03-03 to the user: say when the import finishes",
+				problems: [],
+			},
+			{
+				line: 5,
+				endLine: 6,
+				made: "2026-03-03",
+				due: "2026-03-06",
+				text: "2026-03-03 to the client's bookkeeper: send the corrected totals - and the receipts",
+				problems: [],
+			},
+			{
+				line: 9,
+				endLine: 9,
+				made: "2026-03-04",
+				text: "2026-03-04 to the user: the third",
+				problems: [],
+			},
+		]);
+	});
+
+	test("a CURRENT without the section, or with an empty one, has no promises", () => {
+		expect(promises("## Items\n- **NEXT** x\n")).toEqual([]);
+		expect(promises("## Promises\n\n## Items\n- **NEXT** x\n")).toEqual([]);
+		expect(promises("## promises\nsome prose, no bullet\n# Next\n")).toEqual(
+			[],
+		);
+	});
+
+	test("a fenced bullet or heading is no promise, and an unclosed fence reads none", () => {
+		expect(
+			promises(
+				"## Promises\n```\n- 2026-03-03 to the user: hidden; due: 2026-03-04\n```\n- 2026-03-03 to the user: shown\n",
+			).map(({ line }) => line),
+		).toEqual([5]);
+		expect(
+			promises("```\n## Promises\n- 2026-03-03 to the user: hidden\n```\n"),
+		).toEqual([]);
+		expect(
+			promises("## Promises\n- 2026-03-03 to the user: x\n```\nopen\n"),
+		).toEqual([]);
+	});
+
+	// The leading date and `due:` follow the same grammar as an entry's fields.
+	test("reads the leading date and due by the entry grammar", () => {
+		const [repeat, invalid, made, coded, none] = promises(
+			[
+				"## Promises",
+				"- 2026-03-03 to the user: x; due: 2026-03-09; due: 2026-03-10",
+				"- to the user: y\n  due: 2026-02-30",
+				"- 2026-02-30 to the user: z; due: 2026-03-08",
+				"- 2026-03-03 to the user: `a; due: 2026-03-01`",
+				"- 2026-03-03-extra to the user: w; since: never; default: someday",
+			].join("\n"),
+		);
+		expect(repeat?.due).toBe("2026-03-09");
+		expect(repeat?.problems).toEqual(["`due:` repeats; the first is used"]);
+		expect(invalid?.made).toBeUndefined();
+		expect(invalid?.due).toBeUndefined();
+		expect(invalid?.problems).toEqual(["`due: 2026-02-30` is not a date"]);
+		expect(invalid?.text).toBe("to the user: y");
+		expect(made?.made).toBeUndefined();
+		expect(made?.due).toBe("2026-03-08");
+		expect(made?.problems).toEqual(["`2026-02-30` is not a date"]);
+		expect(coded?.due).toBeUndefined();
+		expect(none?.made).toBeUndefined();
+		expect(none?.problems).toEqual([]);
 	});
 });
