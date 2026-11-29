@@ -431,6 +431,22 @@ describe("promise reader", () => {
 			).toEqual([[2, "2026-03-02"]]);
 	});
 
+	// A due date inside a code span is literal text: it is neither read nor reported.
+	test("a due date inside a code span is not reported", () => {
+		expect(
+			promises(
+				"## Promises\n- explain the literal `due: 2026-03-02` to the user\n",
+			),
+		).toEqual([
+			{
+				line: 2,
+				endLine: 2,
+				text: "explain the literal `due: 2026-03-02` to the user",
+				problems: [],
+			},
+		]);
+	});
+
 	// A date written as due where the grammar does not read it is reported, not passed in silence.
 	test("reports a due date that is not a field", () => {
 		for (const written of [
@@ -513,6 +529,7 @@ describe("promise reader", () => {
 		expect(made?.due).toBe("2026-03-08");
 		expect(made?.problems).toEqual(["`2026-02-30` is not a date"]);
 		expect(coded?.due).toBeUndefined();
+		expect(coded?.problems).toEqual([]);
 		expect(none?.made).toBeUndefined();
 		expect(none?.problems).toEqual([]);
 	});

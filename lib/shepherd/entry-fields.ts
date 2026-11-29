@@ -334,7 +334,7 @@ export function currentPromises(text: string, today: Date): CurrentPromise[] {
 	const finish = () => {
 		if (first === undefined) return;
 		const raw = all.slice(first - 1, last).join("\n");
-		const { result, visibleLines, spans } = scan(raw, today);
+		const { result, visibleLines, spans, maskedLines } = scan(raw, today);
 		const due = spans.due;
 		const lines = visibleLines.map((line, index) =>
 			due && due.n === index + 1
@@ -359,9 +359,12 @@ export function currentPromises(text: string, today: Date): CurrentPromise[] {
 			else promise.made = leading;
 		}
 		if (result.due) promise.due = result.due;
+		// Candidates come from the masked text, so a date inside a code span is literal.
 		const unread =
 			result.fields.due === undefined &&
-			body.match(/\bdue:?\s+(\d{4}-\d{2}-\d{2})(?![\w-])/i)?.[1];
+			maskedLines
+				.join(" ")
+				.match(/\bdue:?\s+(\d{4}-\d{2}-\d{2})(?![\w-])/i)?.[1];
 		if (unread)
 			promise.problems.push(
 				`\`due: ${unread}\` is not at the start of a line or after a semicolon and is not read`,
