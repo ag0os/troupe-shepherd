@@ -452,6 +452,32 @@ describe("promise reader", () => {
 		).toEqual(["`due:` repeats; the first is used"]);
 	});
 
+	// A promise reads only `due:`: a due date inside another label's value is still reported, and every unread date is.
+	test("reports an unread due date inside another label's value", () => {
+		const unread = (date: string) =>
+			`\`due: ${date}\` is not at the start of a line or after a semicolon and is not read`;
+		const read = (bullet: string) =>
+			promises(`## Promises\n${bullet}\n`).map(({ line, due, problems }) => [
+				line,
+				due,
+				problems,
+			]);
+		expect(
+			read("- send totals; stops: review totals, due: 2026-03-02"),
+		).toEqual([[2, undefined, [unread("2026-03-02")]]]);
+		expect(
+			read("- send totals\n  stops: review totals, due: 2026-03-02"),
+		).toEqual([[2, undefined, [unread("2026-03-02")]]]);
+		expect(
+			read(
+				"- send totals; stops: review totals, due: 2026-03-02; due: 2026-03-03",
+			),
+		).toEqual([[2, "2026-03-03", [unread("2026-03-02")]]]);
+		expect(read("- send totals, due: 2026-03-02 and due: 2026-03-03")).toEqual([
+			[2, undefined, [unread("2026-03-02"), unread("2026-03-03")]],
+		]);
+	});
+
 	// A due date inside a code span is literal text: it is neither read nor reported.
 	test("a due date inside a code span is not reported", () => {
 		expect(

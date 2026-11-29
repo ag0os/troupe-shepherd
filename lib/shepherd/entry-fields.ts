@@ -126,7 +126,7 @@ type Scan = {
 	spans: Partial<Record<FieldLabel, { n: number; from: number; to: number }>>;
 	maskedLines: string[];
 	/** Every field match, repeats included, in visibleLines columns from its separator to its value's end. */
-	ranges: { n: number; from: number; to: number }[];
+	ranges: { label: FieldLabel; n: number; from: number; to: number }[];
 };
 
 /** The question, first field values and grammar problems in one CURRENT entry. */
@@ -189,6 +189,7 @@ function scan(raw: string, today: Date): Scan {
 			if (!match?.[1]) continue;
 			const label = match[1] as FieldLabel;
 			ranges.push({
+				label,
 				n,
 				from: match.index,
 				to: matches[index + 1]?.index ?? visible.length,
@@ -370,12 +371,15 @@ export function currentPromises(text: string, today: Date): CurrentPromise[] {
 			else promise.made = leading;
 		}
 		if (result.due) promise.due = result.due;
-		// Candidates come from the masked text outside every field, so a date in a
-		// code span is literal and a valid due field hides no other date.
+		// Candidates come from the masked text outside the `due:` fields, so a date
+		// in a code span is literal, and no other label's value hides one: a
+		// promise reads only `due:`.
 		const outside = maskedLines
 			.map((line, index) => {
 				let kept = line;
-				for (const range of ranges.filter(({ n }) => n === index + 1))
+				for (const range of ranges.filter(
+					({ label, n }) => label === "due" && n === index + 1,
+				))
 					kept =
 						kept.slice(0, range.from) +
 						" ".repeat(range.to - range.from) +
