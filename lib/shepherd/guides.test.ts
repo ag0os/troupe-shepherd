@@ -53,6 +53,10 @@ describe("shipped guides and templates", () => {
 	test("resolves every guide in order with its purpose and exact source bytes", () => {
 		expect(GUIDES.map(({ name, purpose }) => [name, purpose])).toEqual([
 			["charter", "the init conversation's questions and the charter's shape"],
+			[
+				"decisions",
+				"the ASK entry's fields with examples, defaults, the two ask limit and parking",
+			],
 			["memory", "the memory file format and what each type holds"],
 			[
 				"tools",
@@ -200,8 +204,8 @@ describe("charter boundary text", () => {
 		);
 	});
 
-	test("core contains exactly 3,555 words", () => {
-		expect(words(readFileSync(join(prompts, "core.md"), "utf8"))).toBe(3555);
+	test("core contains exactly 3,992 words", () => {
+		expect(words(readFileSync(join(prompts, "core.md"), "utf8"))).toBe(3992);
 	});
 
 	test("software references exactly its five declared named slots", () => {
@@ -269,4 +273,61 @@ test("guide and failure policy explain unknown dotted key warnings", () => {
 			"### Failure policy and accounting",
 		)[1],
 	).toContain(sentence);
+});
+
+// Defaults never widen authority; the charter retains its existing grant boundary.
+test("open decision authority boundaries stay explicit", () => {
+	const core = readFileSync(join(prompts, "core.md"), "utf8");
+	for (const sentence of [
+		"nothing changed or seen outside the machine, whatever a grant covers",
+		"It never changes the charter, an integration module, the workspace configuration or a grant",
+	])
+		expect(core).toContain(sentence);
+	const charter = GUIDES.find(({ name }) => name === "charter")?.text ?? "";
+	expect(charter).toContain(
+		"Grants for anything else stay in Way of working prose",
+	);
+	expect(charter).toContain("There is no `Grants:` alias");
+});
+
+// The charter reserves decision kinds and states how asks reach the user.
+test("charter decision reserve and cadence", () => {
+	const lines = (
+		GUIDES.find(({ name }) => name === "charter")?.text ?? ""
+	).split("\n");
+	expect(lines).toContain(
+		"4. Way of working: how decisions get made, what you may do unprompted versus what always needs a check in, and which kinds of decision are reserved from defaults: core lets a grounded, cheap to reverse recommendation proceed one whole working day after the ask that names it, unless the charter reserves that kind. Standing grants go here, one bullet each (Grants, below). Record agreed values for declared slots here. Put a new operating rule in core or a module, with the user's agreement.",
+	);
+	expect(lines).toContain(
+		"5. Cadence: whether you check in unprompted or wait to be asked, and how status reaches the user: the channel an ask must reach them through, when it is not the session they are using; any regular report, which is also where a parked decision comes back once; the working days, when they are not Monday to Friday.",
+	);
+});
+
+// The limits of a default are whole lines of core, so an equal length edit fails too.
+test("core's open decision rules and ASK and WAITING words are whole lines", () => {
+	const lines = readFileSync(join(prompts, "core.md"), "utf8").split("\n");
+	for (const line of [
+		"- **WAITING**: blocked outside the workspace. Say on whom and since when; a wait on the user's decision is an ASK.",
+		"- **ASK**: an open decision of the user's (below). Propose, do not start.",
+		"- **A cheap default proceeds.** When your recommendation is grounded and cheap to reverse, make it the default, dated one whole working day after the ask that names it. On that date, if the user has taken a turn in this workspace since the ask and left it unanswered, take it, journal it as a default taken, and tell the user in your next message what you took and how to undo it. Cheap to reverse means undone by you in minutes, with nothing lost or spent, and nothing changed or seen outside the machine, whatever a grant covers.",
+		"- **What a default never does.** It never replaces a yes that \"Ask before you act\" requires, and nothing outside the machine follows from it until the user has answered. It never settles an open choice in a pull request, or what the charter or a plan reserves. It never changes the charter, an integration module, the workspace configuration or a grant, which need the user's explicit agreement (Self evolution). It never picks where the question is one of the user's taste or judgment, or one they said they would decide. It never rests on another default the user has not yet acknowledged. Each of these takes `default: none` and why.",
+		"- **An ask restates itself.** Every mention of an open decision carries its one line content and its options. A label or a code alone makes the user rebuild the question.",
+		"- **After two asks, stop asking.** `asked:` holds the day of each message that raised it, a closing line included. After two unanswered, stop raising it: a dated default is taken on its date; without one, park it: keep its full content in the entry or its STATUS, add `parked:` and the day, and leave it out of your messages until the user asks what is open, what it stops turns urgent and you say so once, or a regular report the charter's Cadence names brings it once.",
+	])
+		expect(lines).toContain(line);
+});
+
+// A new or reordered section of the decisions guide fails a test.
+test("the decisions guide has exactly its sections, in order", () => {
+	const text = GUIDES.find(({ name }) => name === "decisions")?.text ?? "";
+	expect(text.split("\n").filter((line) => line.startsWith("## "))).toEqual([
+		"## The entry",
+		"## What counts as an ask",
+		"## Choosing the default",
+		"## Taking a default",
+		"## When the user answers",
+		"## After two asks",
+		"## At the checkpoint",
+		"## Older entries",
+	]);
 });

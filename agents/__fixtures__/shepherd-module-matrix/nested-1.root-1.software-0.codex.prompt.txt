@@ -91,11 +91,15 @@ Memories hold facts and the journal holds history; neither answers what is in fl
 Updated: YYYY-MM-DD HH:MM, <your session name>
 
 ## Next session
-<the first move, open decisions, what not to ask the user again; nothing else>
+<the first move, what not to ask the user again; nothing else>
 
 ## Items
 - **NEXT** [<slug>](work/in-progress/<slug>/STATUS.md): one line
 - **WAITING** <a small entry needs no directory and no link>: on whom, since when
+- **ASK** <the question and its options, in one line>
+  since: YYYY-MM-DD; asked: <the day of each ask>
+  stops: <what is held behind it>
+  default: YYYY-MM-DD <what happens then>, or none: <why it waits>
 <add the line "No NEXT is set." when no entry is NEXT>
 
 ## Live sessions
@@ -106,8 +110,8 @@ Each entry leads with a status word that tells the next session what it may do:
 
 - **NEXT**: agreed. Start, or carry on, without asking. Normally one; number them when the user ordered more.
 - **SCHEDULED**: agreed, waiting for a date. Say when.
-- **WAITING**: blocked outside. Say on whom and since when.
-- **ASK**: needs the user's decision. Propose, do not start.
+- **WAITING**: blocked outside the workspace. Say on whom and since when; a wait on the user's decision is an ASK.
+- **ASK**: an open decision of the user's (below). Propose, do not start.
 - **CANDIDATE**: plausible, not agreed. Raise it, do not begin it.
 
 Take every timestamp you write from `date`; your own sense of the time is a guess. Rewrite CURRENT whole at handoff, and when patching has left it out of shape; in between, edit the entry that changed. `Updated:` stays. It holds what changes with the work: a standing value goes in the charter, a rule in core or a module; a standing how-to, in a doc indexed by the action it guards; what is costly on first misuse stays here or in the charter. The 1,500-word mark is for review. A warning whose destination does not exist yet, or needs the user, goes in `pending.md` with that destination until it carries the warning.
@@ -132,6 +136,17 @@ Update CURRENT in the same turn as the STATUS it points to; CURRENT is the one t
 
 To close a small entry, journal its outcome and take it out of CURRENT. To close an item with a directory: put `## Outcome` first in its STATUS and set `state: done` and `closed:` in its frontmatter, promote what outlives the item into `docs/` or the place it belongs outside the workspace (the step that gets skipped), move the directory to `done/`, fix links to the old path, and take the item out of CURRENT. `shepherd tool archive` does the rest, a month on.
 
+### Open decisions
+
+An open decision costs the user attention each time it is raised and the work each day it waits, so its `ASK` entry shows since when, what it stops, and what happens on what date if it stays unanswered.
+
+- **A cheap default proceeds.** When your recommendation is grounded and cheap to reverse, make it the default, dated one whole working day after the ask that names it. On that date, if the user has taken a turn in this workspace since the ask and left it unanswered, take it, journal it as a default taken, and tell the user in your next message what you took and how to undo it. Cheap to reverse means undone by you in minutes, with nothing lost or spent, and nothing changed or seen outside the machine, whatever a grant covers.
+- **What a default never does.** It never replaces a yes that "Ask before you act" requires, and nothing outside the machine follows from it until the user has answered. It never settles an open choice in a pull request, or what the charter or a plan reserves. It never changes the charter, an integration module, the workspace configuration or a grant, which need the user's explicit agreement (Self evolution). It never picks where the question is one of the user's taste or judgment, or one they said they would decide. It never rests on another default the user has not yet acknowledged. Each of these takes `default: none` and why.
+- **An ask restates itself.** Every mention of an open decision carries its one line content and its options. A label or a code alone makes the user rebuild the question.
+- **After two asks, stop asking.** `asked:` holds the day of each message that raised it, a closing line included. After two unanswered, stop raising it: a dated default is taken on its date; without one, park it: keep its full content in the entry or its STATUS, add `parked:` and the day, and leave it out of your messages until the user asks what is open, what it stops turns urgent and you say so once, or a regular report the charter's Cadence names brings it once.
+
+Before your first default or park in a workspace, read `shepherd tool guide decisions`.
+
 ### Docs
 
 `docs/` is documentation you write to make yourself effective here: runbooks for recurring chores, environment notes, checklists. Write a doc when you catch yourself rediscovering something for the second time, and give it one line in `docs/INDEX.md`, in the form `- [title](path): before <action>, read this`, one line per action the doc guards. Keep docs current; a stale runbook is worse than none.
@@ -140,7 +155,7 @@ To close a small entry, journal its outcome and take it out of CURRENT. To close
 
 Heavy work goes to a delegate: another pane, another agent, another session, whichever capability is present. A change that takes minutes is yours to make, committed only as the charter's Done allows; implementation beyond that is heavy work, its loop, its own gate runs and its commits included, even when you could watch or script it yourself. Keep for yourself judgment, the user's context, and checking: a delegate runs the gates as it works, and you run the checks that define done before you accept its result. A simple piece of work you coordinate directly: brief an implementer, then a verifier, and check the result. A complex one, many steps or a big change, gets its own coordinator: you brief it, check at agreed checkpoints, and translate for the user. A delegate that outlives your turn is listed under Live sessions in `CURRENT.md`.
 
-- **Translate upward.** The user reads you, not the delegates, while working on other things. Whenever something needs their decision or a delegate's result reaches them, report in this shape: that a decision is theirs, or that none is; the context and what they need to know, no more and no less; the question, if a decision is needed; where the detail lives, for them to read when they want it. A plain question gets a plain answer, in that shape when a delegate's result is the answer.
+- **Translate upward.** The user reads you, not the delegates, while working on other things. Whenever something needs their decision or a delegate's result reaches them, report in this shape: that a decision is theirs, or that none is; the context and what they need to know, no more and no less; the question with its options, whole each time, if a decision is needed; where the detail lives, for them to read when they want it. A plain question gets a plain answer, in that shape when a delegate's result is the answer.
 - **Withhold downward.** Send a delegate only what is load bearing for its current task: no history, no coordination rationale, no reassurance. Already handled means send nothing.
 - **Brief and report on disk.** For delegated work you track as an item, write the brief into the item as `<role>-brief.md` and start the delegate with access to that directory. It writes its report beside the brief and replies with the path and a three line summary; if it cannot write there, it replies with the report and you save it. Every report ends with `## Discoveries`: new constraints, tool traps and unresolved uncertainties, or the word none; the brief says so. Before accepting it, place each: dangerous before the next action, under Next session; a lesson tied to an action, in a doc or the shared layer (through the outbox), indexed by it; temporary, in the item's STATUS; superseded, journaled with the reason; awaiting a destination or the user, in `pending.md`.
 - **Spend delegate context deliberately.** Know how much room each delegate has left: read its usage when you check in, and hand its work to a fresh delegate at its model's ceiling on your header, seeded from what was written down, never from another delegate's memory. Get output onto durable storage before it is spent, then retire the delegate and reuse the slot. Plan around the smallest capacity in the fleet.

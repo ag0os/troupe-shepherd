@@ -7,7 +7,8 @@ import { carriedEvidence, hashPaths, readCheckpoint } from "./checkpoint";
 import type { Config } from "./config";
 import { contextTiers } from "./context";
 import { droppedLines, readBaseline, readDroppedSources } from "./current-prev";
-import { daysBetween, localDate } from "./dates";
+import { dayOf, daysBetween, localDate } from "./dates";
+import { entryFields } from "./entry-fields";
 import { findingCollector } from "./findings";
 import { LockError, lockStatus } from "./lock";
 import { moduleCatalog } from "./module-resolution";
@@ -30,6 +31,12 @@ import {
 	type Workspace,
 	type WorkspaceTree,
 } from "./tree";
+
+const DECISION_TAIL = "; core, Work tracking; shepherd tool guide decisions";
+
+function agePhrase(days: number): string {
+	return days === 0 ? "today" : `${days} ${days === 1 ? "day" : "days"} ago`;
+}
 
 const MEMORY_TYPES = new Set(["user", "preference", "project", "reference"]);
 
@@ -324,10 +331,58 @@ export function checkWorkspace(
 					problem.message,
 					problem.line,
 				);
+			if (problem.code === "fence-unclosed")
+				add(
+					"warn",
+					"current-fence-unclosed",
+					current,
+					problem.message + DECISION_TAIL,
+					problem.line,
+				);
 			if (problem.code === "items-section-missing")
 				add("warn", "items-section-missing", current, problem.message);
 		}
 		for (const item of entries.items) {
+			if (item.word === "ASK") {
+				const parsed = entryFields(item.raw, today);
+				const warn = (code: string, message: string) =>
+					add("warn", code, current, message + DECISION_TAIL, item.line);
+				for (const problem of parsed.problems)
+					warn("entry-field-invalid", problem);
+				if (!parsed.since) {
+					warn(
+						"ask-no-since",
+						"ASK entry has no `since: YYYY-MM-DD`: its age cannot be checked",
+					);
+				} else {
+					const age = daysBetween(localDate(parsed.since), today);
+					const defaultDate = parsed.default?.date;
+					const dated = parsed.default?.kind === "dated" && defaultDate;
+					const deferred =
+						parsed.default?.kind === "deferred" &&
+						defaultDate &&
+						dayOf(today) <= defaultDate;
+					const parked = parsed.parked && parsed.asked.length >= 2;
+					if (dated && defaultDate <= dayOf(today)) {
+						warn(
+							"ask-default-due",
+							`default dated ${defaultDate} is due (${agePhrase(daysBetween(localDate(defaultDate), today))})`,
+						);
+					} else if (age > 3 && !dated && !deferred && !parked) {
+						const detail =
+							parsed.parked && parsed.asked.length < 2
+								? `parked ${parsed.parked} with fewer than two asks recorded`
+								: parsed.default?.kind === "none" ||
+										parsed.default?.kind === "deferred"
+									? "default none and no park"
+									: "with no dated default and no park";
+						warn(
+							"ask-no-default",
+							`open since ${parsed.since}, ${agePhrase(age)}, past the 3-day window, ${detail}`,
+						);
+					}
+				}
+			}
 			if (!item.known) {
 				add(
 					"warn",

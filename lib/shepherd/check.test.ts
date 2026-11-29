@@ -10,6 +10,7 @@ import {
 	DEFAULT_MARKS,
 	DEFAULT_START,
 	DEFAULT_WINDOWS,
+	loadConfig,
 } from "./config";
 import { contentHash } from "./current-prev";
 import {
@@ -20,6 +21,7 @@ import {
 	withStateLock,
 } from "./lock";
 import { fakeToolEnv, type MakeTreeOptions, makeTree } from "./test-support";
+import { runTool } from "./tool";
 import { discoverTree } from "./tree";
 
 const TODAY = new Date(2026, 9, 5);
@@ -939,5 +941,269 @@ describe("finding shape across the check family", () => {
 		expect(shape("link-broken")).toBe(
 			'{"level":"error","code":"link-broken","file":"CURRENT.md","line":5,"message":"link to missing.md does not resolve"}',
 		);
+	});
+});
+
+const DECISION_TAIL = "; core, Work tracking; shepherd tool guide decisions";
+function decisionCheck(body: string, today = TODAY) {
+	const setup = fixture({
+		"root/.shepherd/CURRENT.md": `Updated: 2026-10-05\n\n## Items\n${body}\n`,
+	});
+	const findings = checkWorkspace(setup.workspace, setup.tree, config(), today);
+	return {
+		...setup,
+		findings,
+		decisions: findings.filter(
+			({ code }) =>
+				code.startsWith("ask-") ||
+				code === "entry-field-invalid" ||
+				code === "current-fence-unclosed",
+		),
+	};
+}
+function ask(fields: string) {
+	return `- **ASK** choose a layout: compact or detailed\n${fields}`;
+}
+
+describe("open decision checks", () => {
+	// Without a valid since, an ASK gets no other ask finding; independent grammar problems still warn.
+	test("an undated ASK warns once while NEXT and WAITING fields are ignored", () => {
+		const { decisions } = decisionCheck(
+			"- **ASK** choose\n- **NEXT** work\n- **WAITING** on a delivery\n  since: invalid; default: invalid",
+		);
+		expect(decisions).toEqual([
+			{
+				level: "warn",
+				code: "ask-no-since",
+				file: "CURRENT.md",
+				line: 4,
+				message:
+					"ASK entry has no `since: YYYY-MM-DD`: its age cannot be checked" +
+					DECISION_TAIL,
+			},
+		]);
+	});
+	test("invalid since preserves grammar warnings independently of ask-no-since", () => {
+		const { decisions } = decisionCheck(
+			ask("  since: 2026-13-40; asked: no date\n  default: invalid"),
+		);
+		expect(
+			decisions
+				.filter(({ code }) => code.startsWith("ask-"))
+				.map(({ code }) => code),
+		).toEqual(["ask-no-since"]);
+		expect(
+			decisions.filter(({ code }) => code === "entry-field-invalid"),
+		).toHaveLength(3);
+	});
+	// An ASK older than three days without a dated default, deferral or park warns.
+	test("the fixed window is silent at three days and warns at four", () => {
+		expect(decisionCheck(ask("  since: 2026-10-02")).decisions).toEqual([]);
+		expect(decisionCheck(ask("  since: 2026-10-01")).decisions).toEqual([
+			{
+				level: "warn",
+				code: "ask-no-default",
+				file: "CURRENT.md",
+				line: 4,
+				message:
+					"open since 2026-10-01, 4 days ago, past the 3-day window, with no dated default and no park" +
+					DECISION_TAIL,
+			},
+		]);
+		expect(decisionCheck(ask("  since: 2026-10-05")).decisions).toEqual([]);
+	});
+	// No configuration changes the three day window.
+	test("windows.askDays remains an unknown configuration key and cannot move the edge", () => {
+		const { root, workspace, tree } = fixture({
+			"root/.shepherd/config.json": JSON.stringify({
+				windows: { askDays: 100 },
+			}),
+			"root/.shepherd/CURRENT.md": `Updated: 2026-10-05\n\n## Items\n${ask("  since: 2026-10-01")}`,
+		});
+		const settings = loadConfig({
+			home: join(root, "home"),
+			env: {},
+			workspaceChain: [root],
+		});
+		expect(settings.problems).toContainEqual(
+			expect.objectContaining({
+				key: "windows.askDays",
+				problem: "unknown key",
+			}),
+		);
+		expect(
+			checkWorkspace(workspace, tree, settings, TODAY).map(({ code }) => code),
+		).toContain("ask-no-default");
+	});
+	// default: none does not count as a default.
+	test("none still warns and uses the none wording", () => {
+		const { decisions } = decisionCheck(
+			ask("  since: 2026-10-01\n  default: none: needs judgment"),
+		);
+		expect(decisions).toHaveLength(1);
+		expect(decisions[0]?.message).toBe(
+			"open since 2026-10-01, 4 days ago, past the 3-day window, default none and no park" +
+				DECISION_TAIL,
+		);
+	});
+	// A deferral is silent through its date and judged as none from the day after.
+	test("a user deferral includes its date", () => {
+		const body = ask(
+			"  since: 2026-09-01\n  default: none until 2026-10-05: after the meeting",
+		);
+		expect(decisionCheck(body, new Date(2026, 9, 4)).decisions).toEqual([]);
+		expect(decisionCheck(body, TODAY).decisions).toEqual([]);
+		const decisions = decisionCheck(body, new Date(2026, 9, 6)).decisions;
+		expect(decisions.map(({ code }) => code)).toEqual(["ask-no-default"]);
+		expect(decisions[0]?.message).toContain("default none and no park");
+	});
+	// A park counts only with a parked date and two asked dates.
+	test("parking needs two recorded asks, including two on one day", () => {
+		const fields =
+			"  since: 2026-10-01; asked: 2026-10-01\n  default: none: needs judgment\n  parked: 2026-10-02";
+		const { decisions } = decisionCheck(ask(fields));
+		expect(decisions.map(({ code }) => code)).toEqual(["ask-no-default"]);
+		expect(decisions[0]?.message).toContain(
+			"parked 2026-10-02 with fewer than two asks recorded",
+		);
+		expect(
+			decisionCheck(
+				ask(
+					fields.replace("asked: 2026-10-01", "asked: 2026-10-01, 2026-10-01"),
+				),
+			).decisions,
+		).toEqual([]);
+	});
+	// A dated default today or earlier is due; tomorrow is silent whatever the age.
+	test("dated defaults use today, singular and plural ages without a second age warning", () => {
+		for (const [date, age] of [
+			["2026-10-05", "today"],
+			["2026-10-04", "1 day ago"],
+			["2026-10-03", "2 days ago"],
+		]) {
+			expect(
+				decisionCheck(
+					ask(`  since: 2026-09-01\n  default: ${date} keep the draft`),
+				).decisions,
+			).toEqual([
+				{
+					level: "warn",
+					code: "ask-default-due",
+					file: "CURRENT.md",
+					line: 4,
+					message: `default dated ${date} is due (${age})${DECISION_TAIL}`,
+				},
+			]);
+		}
+		expect(
+			decisionCheck(
+				ask("  since: 2026-09-01\n  default: 2026-10-06 keep the draft"),
+			).decisions,
+		).toEqual([]);
+	});
+	// A park made on the day of the second ask, both asks today, is silent and valid.
+	test("asks and a park dated today are silent with no problem", () => {
+		expect(
+			decisionCheck(
+				ask(
+					"  since: 2026-10-05; asked: 2026-10-05, 2026-10-05\n  default: none: x\n  parked: 2026-10-05",
+				),
+			).decisions,
+		).toEqual([]);
+	});
+	// The common case: a default due a day after the ask, well inside the window.
+	test("a default due today on a young entry is ask-default-due only", () => {
+		expect(
+			decisionCheck(
+				ask("  since: 2026-10-04\n  default: 2026-10-05 keep the draft"),
+			).decisions,
+		).toEqual([
+			{
+				level: "warn",
+				code: "ask-default-due",
+				file: "CURRENT.md",
+				line: 4,
+				message: `default dated 2026-10-05 is due (today)${DECISION_TAIL}`,
+			},
+		]);
+	});
+	// Every malformed field is entry-field-invalid on the entry's first line.
+	test("field problems warn without judging stops or other status words", () => {
+		const { decisions } = decisionCheck(
+			ask(
+				"  since: 2026-10-03; asked: no date\n  default: invalid\n  stops: anything",
+			),
+		);
+		expect(decisions.map(({ code }) => code)).toEqual([
+			"entry-field-invalid",
+			"entry-field-invalid",
+		]);
+		for (const finding of decisions)
+			expect(finding).toMatchObject({
+				level: "warn",
+				file: "CURRENT.md",
+				line: 4,
+				message: expect.stringContaining(DECISION_TAIL),
+			});
+	});
+	// An unreadable CURRENT is reported rather than passed as clean.
+	test("an unclosed fence reports the parser reason and line with no entry findings", () => {
+		const { decisions } = decisionCheck("```\n- **ASK** choose");
+		expect(decisions).toEqual([
+			{
+				level: "warn",
+				code: "current-fence-unclosed",
+				file: "CURRENT.md",
+				line: 4,
+				message: `fence opened at line 4 is never closed; close or remove it${DECISION_TAIL}`,
+			},
+		]);
+	});
+	test("off shape entries get only the existing off-shape finding", () => {
+		const { findings, decisions } = decisionCheck("- **ASK choice** choose");
+		expect(decisions).toEqual([]);
+		expect(findings.map(({ code }) => code)).toContain(
+			"status-entry-off-shape",
+		);
+	});
+	// New warning findings preserve exit code zero and never tell the reader to act.
+	test("check prints each new warning with the rule tail and leaves exit zero", async () => {
+		const examples = [
+			{ body: "- **ASK** choose", codes: ["ask-no-since"] },
+			{
+				body: ask("  since: 2026-13-40; asked: invalid"),
+				codes: ["entry-field-invalid", "entry-field-invalid", "ask-no-since"],
+			},
+			{ body: ask("  since: 2026-10-01"), codes: ["ask-no-default"] },
+			{
+				body: ask("  since: 2026-09-01\n  default: 2026-10-04 keep the draft"),
+				codes: ["ask-default-due"],
+			},
+			{ body: "```\n- **ASK** choose", codes: ["current-fence-unclosed"] },
+		];
+		for (const { body, codes } of examples) {
+			const { root } = decisionCheck(body);
+			const env = fakeToolEnv({ cwd: root, home: join(root, "home") });
+			const human = await runTool(["check"], {}, env);
+			const json = await runTool(["check"], { json: true }, env);
+			expect(human.code).toBe(0);
+			expect(json.code).toBe(0);
+			const report = JSON.parse(json.text);
+			const newFindings: Finding[] = report.workspaces
+				.flatMap((workspace: { findings: Finding[] }) => workspace.findings)
+				.filter(
+					({ code }: Finding) =>
+						code.startsWith("ask-") ||
+						code === "entry-field-invalid" ||
+						code === "current-fence-unclosed",
+				);
+			expect(newFindings.map(({ code }) => code)).toEqual(codes);
+			for (const finding of newFindings) {
+				expect(finding.message).toEndWith(DECISION_TAIL);
+				expect(human.text).toContain(
+					`  WARN  CURRENT.md:4  ${finding.message}`,
+				);
+			}
+		}
 	});
 });

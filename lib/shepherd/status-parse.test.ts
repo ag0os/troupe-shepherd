@@ -13,6 +13,47 @@ import { makeTree, OFF_SHAPE_CURRENT } from "./test-support";
 import { discoverTree } from "./tree";
 
 describe("statusItems", () => {
+	// The status view shows an entry's question and not its fields.
+	test("shows wrapped ASK questions without fields before applying the status cut", () => {
+		const question =
+			"draft: choose the compact version or the expanded version with notes";
+		const current =
+			"## Items\n- **ASK** [draft](work/in-progress/draft/STATUS.md): choose the compact\n  version or the expanded version with notes\n  since: 2026-03-02\n  asked: 2026-03-02, 2026-03-03\n  stops: the review\n  default: none: the user chooses\n- **NEXT** plain\n  continued\n";
+		expect(statusItems(current)).toEqual([
+			{ word: "ASK", known: true, text: question, line: 2 },
+			{ word: "NEXT", known: true, text: "plain continued", line: 8 },
+		]);
+		const longQuestion = "x".repeat(151);
+		expect(
+			statusItems(`## Items\n- **ASK** ${longQuestion}\n  since: 2026-03-02`)[0]
+				?.text,
+		).toBe(`${"x".repeat(147)}...`);
+	});
+
+	// Fields on other status words are ignored: only an ASK's view drops its fields.
+	test("prints entries of other status words whole, label-like prose included", () => {
+		const current = [
+			"## Items",
+			"- **WAITING** on the printer vendor; since: 2026-11-18 they have the file",
+			"  due: Friday, per their mail",
+			"  then collect the proofs",
+			"- **SCHEDULED** renew the certificate; due: 2026-12-01",
+			"- **NEXT** call fn[0](a, b) before the migration",
+			"- **ASK** which layout: compact or detailed",
+			"  since: 2026-11-18; asked: 2026-11-18",
+			"  stops: the report",
+			"  default: none: the user chooses",
+			"  parked: 2026-11-20",
+			"",
+		].join("\n");
+		expect(statusItems(current).map(({ text }) => text)).toEqual([
+			"on the printer vendor; since: 2026-11-18 they have the file due: Friday, per their mail then collect the proofs",
+			"renew the certificate; due: 2026-12-01",
+			"call fn[0](a, b) before the migration",
+			"which layout: compact or detailed",
+		]);
+	});
+
 	test("is the query's entry shape: off-shape entries are skipped", () => {
 		expect(
 			statusItems(OFF_SHAPE_CURRENT).map(({ word, known, line }) => ({

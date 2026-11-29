@@ -1,4 +1,5 @@
 import { posix } from "node:path";
+import { entryFields } from "./entry-fields";
 import { noNext, STATUS_WORDS, type StatusItem } from "./status-parse";
 import { journalFenceProblem, proseLines } from "./text";
 
@@ -226,8 +227,10 @@ export function currentItems(text: string): CurrentItems {
 
 /** CURRENT's entries as status shows them: the word, its text cut to 150 characters, and its line. */
 export function statusItems(text: string): StatusItem[] {
-	return currentItems(text).items.map(({ word, known, text, line }) => {
-		const clean = text.replace(/\*\*/g, "");
+	return currentItems(text).items.map(({ word, known, raw, text, line }) => {
+		const clean = (
+			word === "ASK" ? entryFields(raw, new Date()).question : text
+		).replace(/\*\*/g, "");
 		return {
 			word,
 			known,

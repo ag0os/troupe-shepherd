@@ -19,7 +19,7 @@ A package is a directory named after the package:
 Nothing else in the directory is read, so a package may carry its own tests, a README or a license. `<name>` matches
 `^[a-z]+(?:-[a-z]+)*$` (letters and hyphens, because the charter's `Modules:` line is tokenized that way) and is not a
 reserved name: `check`, `archive`, `guide`, `init`, `doctor`, `start`, `journal`, `checkpoint`, `unlock`, `query`,
-`charter`, `memory`, `tools`.
+`charter`, `decisions`, `memory`, `tools`.
 
 A location is a directory of packages. Shepherd reads two:
 
