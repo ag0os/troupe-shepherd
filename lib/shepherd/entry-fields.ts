@@ -326,6 +326,13 @@ export function currentPromises(text: string, today: Date): CurrentPromise[] {
 			else promise.made = leading;
 		}
 		if (result.due) promise.due = result.due;
+		const unread =
+			result.fields.due === undefined &&
+			body.match(/\bdue:?\s+(\d{4}-\d{2}-\d{2})(?![\w-])/i)?.[1];
+		if (unread)
+			promise.problems.push(
+				`\`due: ${unread}\` is not at the start of a line or after a semicolon and is not read`,
+			);
 		promises.push(promise);
 		first = undefined;
 	};

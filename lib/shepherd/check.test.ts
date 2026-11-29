@@ -13,6 +13,7 @@ import {
 	loadConfig,
 } from "./config";
 import { contentHash } from "./current-prev";
+import { dueWork } from "./due";
 import {
 	LockError,
 	lockFs,
@@ -1379,6 +1380,29 @@ describe("scheduled and promise checks", () => {
 });
 
 describe("fix round checks", () => {
+	// Each such promise warns at its line and is still counted open.
+	test("a promise whose due date is not a field warns and stays open", () => {
+		const promises = [
+			"- 2026-09-26 to the client: send the audit, due: 2026-09-27",
+			"- 2026-09-26 to the client: send the audit (due: 2026-09-27)",
+			"- 2026-09-26 to the client: send the audit. Due: 2026-09-27",
+		];
+		const text = `Updated: 2026-10-05\n\n## Promises\n${promises.join("\n")}\n\n## Items\n- **NEXT** work\n`;
+		const setup = fixture({ "root/.shepherd/CURRENT.md": text });
+		const found = checkWorkspace(setup.workspace, setup.tree, config(), TODAY)
+			.filter(
+				({ code }) => code === "entry-field-invalid" || code === "promise-due",
+			)
+			.map(({ code, line, message }) => [code, line, message]);
+		const message = `\`due: 2026-09-27\` is not at the start of a line or after a semicolon and is not read${DECISION_TAIL}`;
+		expect(found).toEqual([
+			["entry-field-invalid", 4, message],
+			["entry-field-invalid", 5, message],
+			["entry-field-invalid", 6, message],
+		]);
+		expect(dueWork(text, TODAY).promisesOpen).toEqual([4, 5, 6]);
+	});
+
 	// A Promises heading with anything after the word is read, so its due promise is not silent.
 	test("a promise under `## Promises:` is due", () => {
 		const setup = fixture({

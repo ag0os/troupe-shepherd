@@ -386,6 +386,32 @@ describe("promise reader", () => {
 			).toEqual([[2, "2026-03-02"]]);
 	});
 
+	// A date written as due where the grammar does not read it is reported, not passed in silence.
+	test("reports a due date that is not a field", () => {
+		for (const written of [
+			"send the audit, due: 2026-03-02",
+			"send the audit (due: 2026-03-02)",
+			"send the audit. Due: 2026-03-02",
+		])
+			expect(
+				promises(`## Promises\n- 2026-03-01 to the client: ${written}\n`).map(
+					({ due, problems }) => [due, problems],
+				),
+			).toEqual([
+				[
+					undefined,
+					[
+						"`due: 2026-03-02` is not at the start of a line or after a semicolon and is not read",
+					],
+				],
+			]);
+		expect(
+			promises(
+				"## Promises\n- 2026-03-01 to the client: send the audit; due: 2026-03-02\n",
+			)[0]?.problems,
+		).toEqual([]);
+	});
+
 	test("a CURRENT without the section, or with an empty one, has no promises", () => {
 		expect(promises("## Items\n- **NEXT** x\n")).toEqual([]);
 		expect(promises("## Promises\n\n## Items\n- **NEXT** x\n")).toEqual([]);
