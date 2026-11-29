@@ -372,6 +372,20 @@ describe("promise reader", () => {
 		]);
 	});
 
+	// The heading is the word Promises, whatever follows it, as the Items reader reads `## Items`.
+	test("reads a Promises heading with a colon, a suffix or trailing whitespace", () => {
+		for (const heading of [
+			"## Promises:",
+			"## Promises (to the client)",
+			"## Promises  \t",
+		])
+			expect(
+				promises(
+					`${heading}\n- 2026-03-01 to the client: send the audit; due: 2026-03-02\n`,
+				).map(({ line, due }) => [line, due]),
+			).toEqual([[2, "2026-03-02"]]);
+	});
+
 	test("a CURRENT without the section, or with an empty one, has no promises", () => {
 		expect(promises("## Items\n- **NEXT** x\n")).toEqual([]);
 		expect(promises("## Promises\n\n## Items\n- **NEXT** x\n")).toEqual([]);

@@ -1377,3 +1377,19 @@ describe("scheduled and promise checks", () => {
 		}
 	});
 });
+
+describe("fix round checks", () => {
+	// A Promises heading with anything after the word is read, so its due promise is not silent.
+	test("a promise under `## Promises:` is due", () => {
+		const setup = fixture({
+			"root/.shepherd/CURRENT.md":
+				"Updated: 2026-10-05\n\n## Promises:\n- 2026-09-26 to the client: send the audit; due: 2026-09-27\n\n## Items\n- **NEXT** work\n",
+		});
+		const found = checkWorkspace(setup.workspace, setup.tree, config(), TODAY)
+			.filter(({ code }) => code === "promise-due")
+			.map(({ line, message }) => [line, message]);
+		expect(found).toEqual([
+			[4, `promise due 2026-09-27 (8 days ago)${DECISION_TAIL}`],
+		]);
+	});
+});

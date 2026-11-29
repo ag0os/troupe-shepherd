@@ -289,7 +289,7 @@ export function currentPromises(text: string, today: Date): CurrentPromise[] {
 	if (journalFenceProblem(text)) return [];
 	const all = text.split("\n");
 	const prose = proseLines(text);
-	const start = prose.findIndex(({ line }) => /^##\s+promises\s*$/i.test(line));
+	const start = prose.findIndex(({ line }) => /^##\s+promises\b/i.test(line));
 	const heading = prose[start];
 	if (!heading) return [];
 	const end =
