@@ -1380,6 +1380,55 @@ describe("scheduled and promise checks", () => {
 });
 
 describe("fix round checks", () => {
+	// D08: a WAITING entry's fields never make a default or a park in Due.
+	test("Due takes no default or park from a WAITING entry", () => {
+		expect(
+			dueWork(
+				"## Items\n- **WAITING** on the vendor\n  since: 2026-10-01; asked: 2026-10-01, 2026-10-02\n  default: 2026-10-03 chase them\n  parked: 2026-10-02\n",
+				TODAY,
+			),
+		).toEqual({
+			scheduled: [],
+			defaults: [],
+			promises: [],
+			promisesOpen: [],
+			parked: [],
+		});
+	});
+	// Q05: a default's text is whole, however long.
+	test("Due keeps a long default's text whole", () => {
+		expect(
+			dueWork(
+				"## Items\n- **ASK** which bundle goes to the bookkeeper\n  since: 2026-10-01; asked: 2026-10-01\n  default: 2026-10-04 send the client's corrected totals, the receipts for March and April, the bank statement for the quarter, and a short note on the two refunds that are still open with the provider\n",
+				TODAY,
+			).defaults,
+		).toEqual([
+			{
+				line: 2,
+				date: "2026-10-04",
+				age: 1,
+				text: "which bundle goes to the bookkeeper -> send the client's corrected totals, the receipts for March and April, the bank statement for the quarter, and a short note on the two refunds that are still open with the provider",
+			},
+		]);
+	});
+	// C04 and C05: a one day old promise and SCHEDULED entry say `1 day ago`.
+	test("a promise and a SCHEDULED entry due yesterday say 1 day ago", () => {
+		const setup = fixture({
+			"root/.shepherd/CURRENT.md":
+				"Updated: 2026-10-05\n\n## Promises\n- 2026-10-01 to the user: x; due: 2026-10-04\n\n## Items\n- **SCHEDULED** renew; due: 2026-10-04\n",
+		});
+		expect(
+			checkWorkspace(setup.workspace, setup.tree, config(), TODAY)
+				.filter(
+					({ code }) => code === "promise-due" || code === "scheduled-due",
+				)
+				.map(({ code, line, message }) => [code, line, message]),
+		).toEqual([
+			["promise-due", 4, `promise due 2026-10-04 (1 day ago)${DECISION_TAIL}`],
+			["scheduled-due", 7, `due 2026-10-04 (1 day ago)${DECISION_TAIL}`],
+		]);
+	});
+
 	// `check --status --today` judges a park on the selected day, not the clock's.
 	test("check --status --today marks no park dated after that day", async () => {
 		const { root } = fixture({

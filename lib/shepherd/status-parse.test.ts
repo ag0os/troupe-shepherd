@@ -96,6 +96,16 @@ describe("statusItems", () => {
 		);
 	});
 
+	// Q04: the mark needs a park and two asks, not a valid since (choice 12).
+	test("marks a park that has no since", () => {
+		expect(
+			statusItems(
+				"## Items\n- **ASK** q\n  asked: 2026-11-20, 2026-11-21\n  parked: 2026-11-21\n",
+				localDate("2026-11-29"),
+			)[0]?.text,
+		).toBe("(parked 2026-11-21) q");
+	});
+
 	test("is the query's entry shape: off-shape entries are skipped", () => {
 		expect(
 			statusItems(OFF_SHAPE_CURRENT).map(({ word, known, line }) => ({

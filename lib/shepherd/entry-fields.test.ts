@@ -506,6 +506,33 @@ describe("promise reader", () => {
 		]);
 	});
 
+	// P11: a CURRENT with CRLF line ends keeps its promises, their dates, text and lines.
+	test("reads promises from a CURRENT with CRLF line ends", () => {
+		expect(
+			promises(
+				"## Promises\r\n- 2026-03-03 to the user: a\r\n- 2026-03-03 to the bookkeeper: b; due: 2026-03-06\r\n",
+			).map(({ line, made, due, text, problems }) => [
+				line,
+				made,
+				due,
+				text,
+				problems,
+			]),
+		).toEqual([
+			[2, "2026-03-03", undefined, "2026-03-03 to the user: a", []],
+			[3, "2026-03-03", "2026-03-06", "2026-03-03 to the bookkeeper: b", []],
+		]);
+	});
+
+	// P12: a Promises section after Items is read.
+	test("reads a Promises section that follows Items", () => {
+		expect(
+			promises(
+				"## Items\n- **NEXT** x\n\n## Promises\n- 2026-03-03 to the user: a; due: 2026-03-04\n",
+			).map(({ line, due }) => [line, due]),
+		).toEqual([[5, "2026-03-04"]]);
+	});
+
 	test("a CURRENT without the section, or with an empty one, has no promises", () => {
 		expect(promises("## Items\n- **NEXT** x\n")).toEqual([]);
 		expect(promises("## Promises\n\n## Items\n- **NEXT** x\n")).toEqual([]);
