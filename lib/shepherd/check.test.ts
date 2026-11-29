@@ -1207,3 +1207,173 @@ describe("open decision checks", () => {
 		}
 	});
 });
+
+const DUE_CODES = new Set([
+	"scheduled-no-date",
+	"scheduled-due",
+	"promise-due",
+	"entry-field-invalid",
+	"current-fence-unclosed",
+]);
+function dueCheck(promises: string, items: string, today = TODAY) {
+	const setup = fixture({
+		"root/.shepherd/CURRENT.md": `Updated: 2026-10-05\n\n## Promises\n${promises}\n\n## Items\n${items}\n`,
+	});
+	const findings = checkWorkspace(setup.workspace, setup.tree, config(), today);
+	return {
+		...setup,
+		findings,
+		due: findings.filter(
+			({ code }) => DUE_CODES.has(code) || code.startsWith("ask-"),
+		),
+	};
+}
+
+describe("scheduled and promise checks", () => {
+	// A SCHEDULED entry without a valid `due:` is `scheduled-no-date`; an invalid one is also `entry-field-invalid`.
+	test("a SCHEDULED entry without a valid due warns while other words are ignored", () => {
+		const { due } = dueCheck(
+			"",
+			"- **SCHEDULED** renew the sample domain\n- **SCHEDULED** send the reminder; due: 2026-02-30\n- **NEXT** work; due: 2026-10-01\n- **WAITING** on a delivery; due: 2026-10-01",
+		);
+		expect(due).toEqual([
+			{
+				level: "warn",
+				code: "scheduled-no-date",
+				file: "CURRENT.md",
+				line: 7,
+				message:
+					"SCHEDULED entry has no `due: YYYY-MM-DD`: its date cannot be checked" +
+					DECISION_TAIL,
+			},
+			{
+				level: "warn",
+				code: "entry-field-invalid",
+				file: "CURRENT.md",
+				line: 8,
+				message: `\`due: 2026-02-30\` is not a date${DECISION_TAIL}`,
+			},
+			{
+				level: "warn",
+				code: "scheduled-no-date",
+				file: "CURRENT.md",
+				line: 8,
+				message:
+					"SCHEDULED entry has no `due: YYYY-MM-DD`: its date cannot be checked" +
+					DECISION_TAIL,
+			},
+		]);
+	});
+	// A SCHEDULED entry with `due:` today or earlier is `scheduled-due`; tomorrow is silent.
+	test("a SCHEDULED due today or two days ago warns and tomorrow is silent", () => {
+		const { due } = dueCheck(
+			"",
+			"- **SCHEDULED** renew the sample domain; due: 2026-10-03\n- **SCHEDULED** send the reminder\n  due: 2026-10-05\n- **SCHEDULED** file the return; due: 2026-10-06",
+		);
+		expect(due).toEqual([
+			{
+				level: "warn",
+				code: "scheduled-due",
+				file: "CURRENT.md",
+				line: 7,
+				message: `due 2026-10-03 (2 days ago)${DECISION_TAIL}`,
+			},
+			{
+				level: "warn",
+				code: "scheduled-due",
+				file: "CURRENT.md",
+				line: 8,
+				message: `due 2026-10-05 (today)${DECISION_TAIL}`,
+			},
+		]);
+	});
+	// A promise with `due:` today or earlier is `promise-due`; tomorrow and no `due:` are silent.
+	test("a promise due today warns at its first line and others are silent", () => {
+		const { due } = dueCheck(
+			"- 2026-10-01 to the user: say when the import finishes\n- 2026-10-01 to the bookkeeper: send the totals\n  due: 2026-10-05\n- 2026-10-01 to the user: the summary; due: 2026-10-06",
+			"- **NEXT** work",
+		);
+		expect(due).toEqual([
+			{
+				level: "warn",
+				code: "promise-due",
+				file: "CURRENT.md",
+				line: 5,
+				message: `promise due 2026-10-05 (today)${DECISION_TAIL}`,
+			},
+		]);
+	});
+	// Only `due:` is read on a promise or a SCHEDULED entry; `due:` on an ASK is still judged as a date.
+	test("other labels on a promise or SCHEDULED entry are not judged, and an invalid due is reported", () => {
+		const { due } = dueCheck(
+			"- 2026-10-01 to the user: x; due: 2026-13-40; since: never",
+			"- **SCHEDULED** renew; due: 2026-10-09; since: never; default: someday\n- **ASK** choose; since: 2026-10-04; due: 2026-10-01; default: 2026-10-06 keep\n- **ASK** pick; since: 2026-10-04; due: 2026-02-30; default: 2026-10-06 keep",
+		);
+		expect(due.map(({ code, line, message }) => [code, line, message])).toEqual(
+			[
+				[
+					"entry-field-invalid",
+					4,
+					`\`due: 2026-13-40\` is not a date${DECISION_TAIL}`,
+				],
+				[
+					"entry-field-invalid",
+					9,
+					`\`due: 2026-02-30\` is not a date${DECISION_TAIL}`,
+				],
+			],
+		);
+	});
+	// A CURRENT whose entries cannot be read gives `current-fence-unclosed` and none of the new findings.
+	test("an unclosed fence hides every scheduled and promise finding", () => {
+		const { due } = dueCheck(
+			"- 2026-10-01 to the user: x; due: 2026-10-01",
+			"- **SCHEDULED** renew\n- **SCHEDULED** send; due: 2026-10-01\n```\n",
+		);
+		expect(due.map(({ code }) => code)).toEqual(["current-fence-unclosed"]);
+	});
+	// None of these findings changes an exit code, and every message ends with the fixed tail.
+	test("check prints each scheduled and promise warning with the tail and leaves exit zero", async () => {
+		const examples = [
+			{
+				promises: "",
+				items: "- **SCHEDULED** renew",
+				codes: ["scheduled-no-date"],
+			},
+			{
+				promises: "",
+				items: "- **SCHEDULED** renew; due: 2026-10-04",
+				codes: ["scheduled-due"],
+			},
+			{
+				promises: "- 2026-10-01 to the user: x; due: 2026-10-05",
+				items: "- **NEXT** work",
+				codes: ["promise-due"],
+			},
+		];
+		for (const { promises, items, codes } of examples) {
+			const { root } = dueCheck(promises, items);
+			const env = fakeToolEnv({ cwd: root, home: join(root, "home") });
+			const human = await runTool(["check"], { today: "2026-10-05" }, env);
+			const json = await runTool(
+				["check"],
+				{ json: true, today: "2026-10-05" },
+				env,
+			);
+			expect(human.code).toBe(0);
+			expect(json.code).toBe(0);
+			const found: Finding[] = JSON.parse(json.text)
+				.workspaces.flatMap(
+					(workspace: { findings: Finding[] }) => workspace.findings,
+				)
+				.filter(({ code }: Finding) => DUE_CODES.has(code));
+			expect(found.map(({ code }) => code)).toEqual(codes);
+			for (const finding of found) {
+				expect(finding.message).toEndWith(DECISION_TAIL);
+				expect(human.text).toContain(
+					`  WARN  CURRENT.md:${finding.line}  ${finding.message}`,
+				);
+			}
+		}
+	});
+});

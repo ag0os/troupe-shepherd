@@ -8,7 +8,8 @@ import type { Config } from "./config";
 import { contextTiers } from "./context";
 import { droppedLines, readBaseline, readDroppedSources } from "./current-prev";
 import { dayOf, daysBetween, localDate } from "./dates";
-import { entryFields } from "./entry-fields";
+import { agePhrase, DECISION_TAIL, dueWork } from "./due";
+import { currentPromises, entryFields } from "./entry-fields";
 import { findingCollector } from "./findings";
 import { LockError, lockStatus } from "./lock";
 import { moduleCatalog } from "./module-resolution";
@@ -31,12 +32,6 @@ import {
 	type Workspace,
 	type WorkspaceTree,
 } from "./tree";
-
-const DECISION_TAIL = "; core, Work tracking; shepherd tool guide decisions";
-
-function agePhrase(days: number): string {
-	return days === 0 ? "today" : `${days} ${days === 1 ? "day" : "days"} ago`;
-}
 
 const MEMORY_TYPES = new Set(["user", "preference", "project", "reference"]);
 
@@ -342,7 +337,43 @@ export function checkWorkspace(
 			if (problem.code === "items-section-missing")
 				add("warn", "items-section-missing", current, problem.message);
 		}
+		const due = dueWork(text, today);
+		for (const promise of currentPromises(text, today)) {
+			for (const problem of promise.problems)
+				add(
+					"warn",
+					"entry-field-invalid",
+					current,
+					problem + DECISION_TAIL,
+					promise.line,
+				);
+			const shown = due.promises.find(({ line }) => line === promise.line);
+			if (shown)
+				add(
+					"warn",
+					"promise-due",
+					current,
+					`promise due ${shown.date} (${agePhrase(shown.age)})${DECISION_TAIL}`,
+					promise.line,
+				);
+		}
 		for (const item of entries.items) {
+			if (item.word === "SCHEDULED") {
+				const parsed = entryFields(item.raw, today);
+				const warn = (code: string, message: string) =>
+					add("warn", code, current, message + DECISION_TAIL, item.line);
+				// Only `due:` is read on a SCHEDULED entry.
+				for (const problem of parsed.problems)
+					if (problem.startsWith("`due")) warn("entry-field-invalid", problem);
+				const shown = due.scheduled.find(({ line }) => line === item.line);
+				if (!parsed.due)
+					warn(
+						"scheduled-no-date",
+						"SCHEDULED entry has no `due: YYYY-MM-DD`: its date cannot be checked",
+					);
+				else if (shown)
+					warn("scheduled-due", `due ${shown.date} (${agePhrase(shown.age)})`);
+			}
 			if (item.word === "ASK") {
 				const parsed = entryFields(item.raw, today);
 				const warn = (code: string, message: string) =>
@@ -363,10 +394,11 @@ export function checkWorkspace(
 						defaultDate &&
 						dayOf(today) <= defaultDate;
 					const parked = parsed.parked && parsed.asked.length >= 2;
-					if (dated && defaultDate <= dayOf(today)) {
+					const shown = due.defaults.find(({ line }) => line === item.line);
+					if (shown) {
 						warn(
 							"ask-default-due",
-							`default dated ${defaultDate} is due (${agePhrase(daysBetween(localDate(defaultDate), today))})`,
+							`default dated ${shown.date} is due (${agePhrase(shown.age)})`,
 						);
 					} else if (age > 3 && !dated && !deferred && !parked) {
 						const detail =
