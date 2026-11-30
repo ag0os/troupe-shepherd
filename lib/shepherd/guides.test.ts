@@ -55,7 +55,11 @@ describe("shipped guides and templates", () => {
 			["charter", "the init conversation's questions and the charter's shape"],
 			[
 				"decisions",
-				"the ASK entry's fields with examples, defaults, the two ask limit and parking",
+				"the ASK entry's fields with examples, defaults, the two ask limit, parking and promises",
+			],
+			[
+				"handoff",
+				"the handoff steps, what mid-flight means and what the user is told",
 			],
 			["memory", "the memory file format and what each type holds"],
 			[
@@ -204,8 +208,8 @@ describe("charter boundary text", () => {
 		);
 	});
 
-	test("core contains exactly 3,992 words", () => {
-		expect(words(readFileSync(join(prompts, "core.md"), "utf8"))).toBe(3992);
+	test("core contains exactly 4,183 words", () => {
+		expect(words(readFileSync(join(prompts, "core.md"), "utf8"))).toBe(4183);
 	});
 
 	test("software references exactly its five declared named slots", () => {
@@ -280,7 +284,10 @@ test("open decision authority boundaries stay explicit", () => {
 	const core = readFileSync(join(prompts, "core.md"), "utf8");
 	for (const sentence of [
 		"nothing changed or seen outside the machine, whatever a grant covers",
-		"It never changes the charter, an integration module, the workspace configuration or a grant",
+		"It never changes the charter, an integration module, any configuration or permission setting or a grant",
+		"Nothing is mid-flight when the record alone carries all that is in progress",
+		"no delegate runs inside your own session",
+		"Any other handoff waits for the user's go ahead",
 	])
 		expect(core).toContain(sentence);
 	const charter = GUIDES.find(({ name }) => name === "charter")?.text ?? "";
@@ -288,6 +295,7 @@ test("open decision authority boundaries stay explicit", () => {
 		"Grants for anything else stay in Way of working prose",
 	);
 	expect(charter).toContain("There is no `Grants:` alias");
+	expect(charter).toContain("It grants nothing by itself");
 });
 
 // The charter reserves decision kinds and states how asks reach the user.
@@ -299,7 +307,7 @@ test("charter decision reserve and cadence", () => {
 		"4. Way of working: how decisions get made, what you may do unprompted versus what always needs a check in, and which kinds of decision are reserved from defaults: core lets a grounded, cheap to reverse recommendation proceed one whole working day after the ask that names it, unless the charter reserves that kind. Standing grants go here, one bullet each (Grants, below). Record agreed values for declared slots here. Put a new operating rule in core or a module, with the user's agreement.",
 	);
 	expect(lines).toContain(
-		"5. Cadence: whether you check in unprompted or wait to be asked, and how status reaches the user: the channel an ask must reach them through, when it is not the session they are using; any regular report, which is also where a parked decision comes back once; the working days, when they are not Monday to Friday.",
+		"5. Cadence: whether you check in unprompted or wait to be asked, and how status reaches the user: the channel an ask must reach them through, when it is not the session they are using; any regular report, which is also where a parked decision comes back once; the working days, when they are not Monday to Friday; and whether a handoff at the ceiling waits for a yes. By default it does not: core hands off at the ceiling on a standing word and the user is told after.",
 	);
 });
 
@@ -310,7 +318,7 @@ test("core's open decision rules and ASK and WAITING words are whole lines", () 
 		"- **WAITING**: blocked outside the workspace. Say on whom and since when; a wait on the user's decision is an ASK.",
 		"- **ASK**: an open decision of the user's (below). Propose, do not start.",
 		"- **A cheap default proceeds.** When your recommendation is grounded and cheap to reverse, make it the default, dated one whole working day after the ask that names it. On that date, if the user has taken a turn in this workspace since the ask and left it unanswered, take it, journal it as a default taken, and tell the user in your next message what you took and how to undo it. Cheap to reverse means undone by you in minutes, with nothing lost or spent, and nothing changed or seen outside the machine, whatever a grant covers.",
-		"- **What a default never does.** It never replaces a yes that \"Ask before you act\" requires, and nothing outside the machine follows from it until the user has answered. It never settles an open choice in a pull request, or what the charter or a plan reserves. It never changes the charter, an integration module, the workspace configuration or a grant, which need the user's explicit agreement (Self evolution). It never picks where the question is one of the user's taste or judgment, or one they said they would decide. It never rests on another default the user has not yet acknowledged. Each of these takes `default: none` and why.",
+		"- **What a default never does.** It never replaces a yes that core, a module or the charter requires, and nothing outside the machine follows from it until the user has answered. It never settles an open choice in a pull request, or what the charter or a plan reserves. It never changes the charter, an integration module, any configuration or permission setting or a grant, which need the user's explicit agreement (Self evolution). It never picks where the question is one of the user's taste or judgment, or one they said they would decide. It never rests on another default the user has not yet acknowledged. Each of these takes `default: none` and why.",
 		"- **An ask restates itself.** Every mention of an open decision carries its one line content and its options. A label or a code alone makes the user rebuild the question.",
 		"- **After two asks, stop asking.** `asked:` holds the day of each message that raised it, a closing line included. After two unanswered, stop raising it: a dated default is taken on its date; without one, park it: keep its full content in the entry or its STATUS, add `parked:` and the day, and leave it out of your messages until the user asks what is open, what it stops turns urgent and you say so once, or a regular report the charter's Cadence names brings it once.",
 	])
@@ -327,7 +335,47 @@ test("the decisions guide has exactly its sections, in order", () => {
 		"## Taking a default",
 		"## When the user answers",
 		"## After two asks",
+		"## Promises",
 		"## At the checkpoint",
 		"## Older entries",
 	]);
+});
+
+// Scheduled work, promises and the handoff's standing word are whole lines of core, so an equal length edit fails too.
+test("core's scheduled work, promise and handoff rules are whole lines", () => {
+	const lines = readFileSync(join(prompts, "core.md"), "utf8").split("\n");
+	for (const line of [
+		"1. If `.shepherd/` exists: run `shepherd tool start` from the launch directory and read all it prints: what is due, CURRENT, pending, the journal since the checkpoint, both indexes and the check findings. On `RECONCILE`, read the unreviewed entries, cut ones included, and the changed files, and recover a predecessor's work from its session or transcript, before you write CURRENT, a STATUS or the checkpoint. `CLEAN` covers the records, not a predecessor's transcript: the activity line (`freshness:`) and the tell under Hand off still apply. Without the command, read `CURRENT.md`, `MEMORY.md`, `docs/INDEX.md` and the last two days of `journal.md`, in that order. Everything else is found through those indexes when a task needs it. The charter, if present, was already composed into this prompt.",
+		"- **SCHEDULED**: agreed, waiting for a date: `due: YYYY-MM-DD`. From that date it is NEXT, in date order after any NEXT already set. An act outside the machine in it still needs its yes on the day, unless the entry records the yes for that one act or a grant covers it.",
+		"### Open decisions and promises",
+		"- **A promise is kept or released.** What you say you will do later, to the user or anyone else, that no entry carries goes under `## Promises` in that turn. Keep it, or be released by whoever you made it to; journal which, then remove the line.",
+		"Before your first default, park or promise in a session, read `shepherd tool guide decisions`.",
+		"The budgets you manage include your own. Once you degrade, every judgment is suspect, including the judgment that everything is fine. Output quality falls off well before a window fills, so hand off at the ceiling on the header's Model line, and read your own usage periodically however the host exposes it.",
+		"A session held past its ceiling for a go ahead degrades while it waits, so a handoff at the ceiling runs on a standing word: when nothing is mid-flight, hand off without asking, to a successor on the same harness and model. Name the successor in your last message, so a user who comes back to this session finds it; the successor tells the user in its first message. Any other handoff waits for the user's go ahead. Where the charter's Cadence withdraws the standing word, raise the handoff as you approach the ceiling and wait for the go ahead.",
+		"Closing a session cannot be undone. Nothing is mid-flight when the record alone carries all that is in progress: no command, tool call or interactive sequence of yours is running; no delegate runs inside your own session; no act outside the machine is begun and unrecorded; no question or request for a yes that you put to the user is still unanswered and unwritten; and nothing the user asked for in this session is both unfinished and unwritten. A delegate in its own session, with its brief on disk and its name under Live sessions, is carried; the successor reads its report where the brief says it lands. If you cannot clear what is mid-flight before the ceiling, tell the user and ask.",
+		"Follow `shepherd tool guide handoff`: bring the record up to date and checkpoint it, start a named successor, and close only once it has shown it sees the state. A handoff drops no `SCHEDULED` entry, no `ASK` entry and no promise: each is carried as written, or journaled as done, decided, kept or released.",
+	])
+		expect(lines).toContain(line);
+});
+
+// The rules the standing word and scheduled work rest on are whole lines of core.
+test("core's ask before you act, NEXT and dead predecessor rules are whole lines", () => {
+	const lines = readFileSync(join(prompts, "core.md"), "utf8").split("\n");
+	for (const line of [
+		"- **Ask before you act outside the machine.** Local and reversible: do it. Reading from outside (loading a page, a search, a download) is free. Anything that changes something out there or that someone else will see (a message, a post, a push, a payment, a booking, a deploy), and anything that cannot be undone, needs a yes first, every time; one yes does not cover the next. The charter may draw the line elsewhere. When the harness's permission prompts are off, this rule is the only brake.",
+		"- **NEXT**: agreed. Start, or carry on, without asking. Normally one; number them when the user ordered more.",
+		"Taking over from a Shepherd that died without handing off is different: its record stops before its work did. The tell: no handoff brought you here, and the activity line shows work after the last record, or, on Codex or without it, a journal entry or work file is newer than the checkpoint. Recover that work from its session or transcript before your first write, which makes the record look fresh and buries what it never wrote down.",
+	])
+		expect(lines).toContain(line);
+});
+
+// The Hand off section is pinned whole, as the guides are, so a paragraph added to it fails.
+test("core's Hand off section is exactly its five paragraphs", () => {
+	expect(
+		readFileSync(join(prompts, "core.md"), "utf8")
+			.split("\n## Hand off before you degrade\n")[1]
+			?.split("\n## ")[0],
+	).toBe(
+		"\nThe budgets you manage include your own. Once you degrade, every judgment is suspect, including the judgment that everything is fine. Output quality falls off well before a window fills, so hand off at the ceiling on the header's Model line, and read your own usage periodically however the host exposes it.\n\nA session held past its ceiling for a go ahead degrades while it waits, so a handoff at the ceiling runs on a standing word: when nothing is mid-flight, hand off without asking, to a successor on the same harness and model. Name the successor in your last message, so a user who comes back to this session finds it; the successor tells the user in its first message. Any other handoff waits for the user's go ahead. Where the charter's Cadence withdraws the standing word, raise the handoff as you approach the ceiling and wait for the go ahead.\n\nClosing a session cannot be undone. Nothing is mid-flight when the record alone carries all that is in progress: no command, tool call or interactive sequence of yours is running; no delegate runs inside your own session; no act outside the machine is begun and unrecorded; no question or request for a yes that you put to the user is still unanswered and unwritten; and nothing the user asked for in this session is both unfinished and unwritten. A delegate in its own session, with its brief on disk and its name under Live sessions, is carried; the successor reads its report where the brief says it lands. If you cannot clear what is mid-flight before the ceiling, tell the user and ask.\n\nFollow `shepherd tool guide handoff`: bring the record up to date and checkpoint it, start a named successor, and close only once it has shown it sees the state. A handoff drops no `SCHEDULED` entry, no `ASK` entry and no promise: each is carried as written, or journaled as done, decided, kept or released.\n\nTaking over from a Shepherd that died without handing off is different: its record stops before its work did. The tell: no handoff brought you here, and the activity line shows work after the last record, or, on Codex or without it, a journal entry or work file is newer than the checkpoint. Recover that work from its session or transcript before your first write, which makes the record look fresh and buries what it never wrote down.\n",
+	);
 });

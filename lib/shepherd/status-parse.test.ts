@@ -7,6 +7,7 @@ import {
 	DEFAULT_START,
 	DEFAULT_WINDOWS,
 } from "./config";
+import { localDate } from "./dates";
 import { statusItems } from "./query-items";
 import { listedSessions, noNext } from "./status-parse";
 import { makeTree, OFF_SHAPE_CURRENT } from "./test-support";
@@ -52,6 +53,57 @@ describe("statusItems", () => {
 			"call fn[0](a, b) before the migration",
 			"which layout: compact or detailed",
 		]);
+	});
+
+	// The status view marks a parked ASK: a `parked:` date and two `asked:` dates; the mark is inside the cut.
+	test("marks a parked ASK before the cut and leaves a park with one ask unmarked", () => {
+		const current = [
+			"## Items",
+			"- **ASK** which layout: compact or detailed",
+			"  since: 2026-11-18; asked: 2026-11-18, 2026-11-19",
+			"  default: none: the user chooses",
+			"  parked: 2026-11-20",
+			"- **ASK** which font",
+			"  since: 2026-11-18; asked: 2026-11-18",
+			"  parked: 2026-11-20",
+			`- **ASK** ${"y".repeat(160)}`,
+			"  since: 2026-11-18; asked: 2026-11-18, 2026-11-18",
+			"  parked: 2026-11-18",
+			"",
+		].join("\n");
+		const items = statusItems(current);
+		expect(items.map(({ text }) => text)).toEqual([
+			"(parked 2026-11-20) which layout: compact or detailed",
+			"which font",
+			`(parked 2026-11-18) ${"y".repeat(127)}...`,
+		]);
+		expect(items[2]?.text).toHaveLength(150);
+		expect(Object.keys(items[0] ?? {})).toEqual([
+			"word",
+			"known",
+			"text",
+			"line",
+		]);
+	});
+
+	// The status view judges a park on the day it is given: a park dated after that day is no park.
+	test("marks a park only from its own date on the given day", () => {
+		const current =
+			"## Items\n- **ASK** q\n  since: 2026-11-20; asked: 2026-11-20, 2026-11-21\n  parked: 2026-11-22\n";
+		expect(statusItems(current, localDate("2026-11-21"))[0]?.text).toBe("q");
+		expect(statusItems(current, localDate("2026-11-22"))[0]?.text).toBe(
+			"(parked 2026-11-22) q",
+		);
+	});
+
+	// Q04: the mark needs a park and two asks, not a valid since (choice 12).
+	test("marks a park that has no since", () => {
+		expect(
+			statusItems(
+				"## Items\n- **ASK** q\n  asked: 2026-11-20, 2026-11-21\n  parked: 2026-11-21\n",
+				localDate("2026-11-29"),
+			)[0]?.text,
+		).toBe("(parked 2026-11-21) q");
 	});
 
 	test("is the query's entry shape: off-shape entries are skipped", () => {

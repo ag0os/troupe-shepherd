@@ -49,6 +49,7 @@ export const RESERVED_PACKAGE_NAMES = new Set([
 	"query",
 	"charter",
 	"decisions",
+	"handoff",
 	"memory",
 	"tools",
 ]);

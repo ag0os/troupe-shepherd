@@ -4,6 +4,9 @@ import charter from "../../system-prompts/shepherd/guides/charter.md" with {
 import decisions from "../../system-prompts/shepherd/guides/decisions.md" with {
 	type: "text",
 };
+import handoff from "../../system-prompts/shepherd/guides/handoff.md" with {
+	type: "text",
+};
 import memory from "../../system-prompts/shepherd/guides/memory.md" with {
 	type: "text",
 };
@@ -57,8 +60,14 @@ export const GUIDES = [
 	{
 		name: "decisions",
 		purpose:
-			"the ASK entry's fields with examples, defaults, the two ask limit and parking",
+			"the ASK entry's fields with examples, defaults, the two ask limit, parking and promises",
 		text: decisions,
+	},
+	{
+		name: "handoff",
+		purpose:
+			"the handoff steps, what mid-flight means and what the user is told",
+		text: handoff,
 	},
 	{
 		name: "memory",

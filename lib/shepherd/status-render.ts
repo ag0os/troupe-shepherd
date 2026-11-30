@@ -48,6 +48,7 @@ export function statusReport(
 	running: RunningSessionsResult,
 	home: string,
 	configs: ReadonlyMap<string, Pick<Config, "sessionPrefix">>,
+	today: Date = new Date(),
 ): StatusReport {
 	const reports = liveReports(workspaces, tree, running, home, configs);
 	return {
@@ -66,7 +67,7 @@ export function statusReport(
 				name: workspace.name,
 				updated: text.match(/^Updated:\s*(.+)$/m)?.[1],
 				noNext: noNext(text),
-				items: statusItems(text),
+				items: statusItems(text, today),
 				live: {
 					...live,
 					record:

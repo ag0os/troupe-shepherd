@@ -1,5 +1,5 @@
 import { dayOf, localDate } from "./dates";
-import { proseLines } from "./text";
+import { journalFenceProblem, proseLines } from "./text";
 
 export type FieldLabel =
 	| "since"
@@ -24,12 +24,19 @@ const LABELS = "since|asked|stops|default|parked|due";
 /** Mask spans without shifting offsets used to find field boundaries. */
 function maskCode(text: string): string {
 	const runs = [...text.matchAll(/`+/g)];
+	// A span never reaches past a continuation line that starts with `- ` or `* `.
+	const barriers = [...text.matchAll(/\n[ \t]*[-*][ \t]/g)].map(
+		(match) => match.index,
+	);
 	let masked = text;
 	for (let index = 0; index < runs.length; index++) {
 		const start = runs[index];
 		if (!start) continue;
+		const barrier =
+			barriers.find((at) => at > start.index) ?? Number.POSITIVE_INFINITY;
 		const endIndex = runs.findIndex(
-			(run, n) => n > index && run[0].length === start[0].length,
+			(run, n) =>
+				n > index && run[0].length === start[0].length && run.index < barrier,
 		);
 		const end = runs[endIndex];
 		if (!end) continue;
@@ -60,7 +67,9 @@ function closeTarget(text: string, start: number): number | undefined {
 	let angle = false;
 	for (let index = start + 1; index < text.length; index++) {
 		const char = text[index];
+		if (char === "\n") return undefined;
 		if (char === "\\") {
+			if (text[index + 1] === "\n") return undefined;
 			index++;
 			continue;
 		}
@@ -102,9 +111,6 @@ function withoutTargets(text: string): { visible: string; origin: number[] } {
 		if (targetEnd === undefined) continue;
 		keep(copied, index);
 		keep(index + 1, labelEnd);
-		// Retain line boundaries so proseLines continues to exclude the same fences.
-		for (let at = labelEnd; at <= targetEnd; at++)
-			if (text[at] === "\n") keep(at, at + 1);
 		copied = targetEnd + 1;
 		index = targetEnd;
 	}
@@ -112,8 +118,25 @@ function withoutTargets(text: string): { visible: string; origin: number[] } {
 	return { visible, origin };
 }
 
+type Scan = {
+	result: EntryFields;
+	/** The entry's lines without link targets. */
+	visibleLines: string[];
+	/** Where each first field sits in visibleLines: its line, and the columns from its separator to its value's end. */
+	spans: Partial<Record<FieldLabel, { n: number; from: number; to: number }>>;
+	maskedLines: string[];
+	/** Every field match, repeats included, in visibleLines columns from its separator to its value's end. */
+	ranges: { label: FieldLabel; n: number; from: number; to: number }[];
+};
+
 /** The question, first field values and grammar problems in one CURRENT entry. */
 export function entryFields(raw: string, today: Date): EntryFields {
+	return scan(raw, today).result;
+}
+
+function scan(raw: string, today: Date): Scan {
+	const spans: Scan["spans"] = {};
+	const ranges: Scan["ranges"] = [];
 	const result: EntryFields = {
 		question: "",
 		fields: {},
@@ -147,10 +170,16 @@ export function entryFields(raw: string, today: Date): EntryFields {
 			...masked.matchAll(new RegExp(`;[ \\t]+(${LABELS}):`, "g")),
 		];
 		if (n > 1) {
-			const leading = new RegExp(`^[ \\t]+(?:[-*][ \\t]+)?(${LABELS}):`).exec(
-				masked,
-			);
+			const startsField = new RegExp(`^[ \\t]+(?:[-*][ \\t]+)?(${LABELS}):`);
+			const leading = startsField.exec(masked);
 			if (leading) matches.unshift(leading);
+			else {
+				const hidden = startsField.exec(visible)?.[1];
+				if (hidden)
+					result.problems.push(
+						`\`${hidden}:\` is inside a code span and is not read`,
+					);
+			}
 		}
 		if (!hasField)
 			question.push(visible.slice(0, matches[0]?.index ?? visible.length));
@@ -159,6 +188,12 @@ export function entryFields(raw: string, today: Date): EntryFields {
 			const match = matches[index];
 			if (!match?.[1]) continue;
 			const label = match[1] as FieldLabel;
+			ranges.push({
+				label,
+				n,
+				from: match.index,
+				to: matches[index + 1]?.index ?? visible.length,
+			});
 			const value = visible
 				.slice(match.index + match[0].length, matches[index + 1]?.index)
 				.trim();
@@ -166,6 +201,11 @@ export function entryFields(raw: string, today: Date): EntryFields {
 				result.problems.push(`\`${label}:\` repeats; the first is used`);
 			} else {
 				result.fields[label] = value;
+				spans[label] = {
+					n,
+					from: match.index,
+					to: matches[index + 1]?.index ?? visible.length,
+				};
 				written[label] = rawSpan(
 					n,
 					match.index + match[0].length,
@@ -228,7 +268,7 @@ export function entryFields(raw: string, today: Date): EntryFields {
 	const asked = values.asked;
 	if (asked !== undefined) {
 		let calendarDates = 0;
-		for (const [date] of asked.matchAll(/\b\d{4}-\d{2}-\d{2}\b/g)) {
+		for (const [date] of asked.matchAll(/\b\d{4}-\d{2}-\d{2}(?![\w-])/g)) {
 			if (Number.isNaN(localDate(date).getTime())) {
 				result.problems.push(`\`asked: ${date}\` is not a date`);
 				continue;
@@ -246,5 +286,133 @@ export function entryFields(raw: string, today: Date): EntryFields {
 		result.problems.push("`parked:` is before the second ask");
 		delete result.parked;
 	}
-	return result;
+	return { result, visibleLines, spans, maskedLines, ranges };
+}
+
+/**
+ * A field's value for display, run on through the continuation lines after
+ * its line up to the next line that starts a field, when the value reaches its
+ * line's end. The grammar's value stays one line; this is for views only.
+ */
+export function wrappedValue(
+	raw: string,
+	label: FieldLabel,
+	today: Date,
+): string | undefined {
+	const { result, visibleLines, spans, maskedLines } = scan(raw, today);
+	const value = result.fields[label];
+	const span = spans[label];
+	if (value === undefined || !span) return value;
+	if (span.to < (visibleLines[span.n - 1] ?? "").length) return value;
+	const startsField = new RegExp(`^[ \\t]+(?:[-*][ \\t]+)?(${LABELS}):`);
+	const more: string[] = [];
+	for (let n = span.n + 1; n <= visibleLines.length; n++) {
+		const line = visibleLines[n - 1] ?? "";
+		if (!line.trim() || startsField.test(maskedLines[n - 1] ?? "")) break;
+		more.push(line.trim());
+	}
+	return [value, ...more].join(" ");
+}
+
+export type CurrentPromise = {
+	line: number;
+	endLine: number;
+	/** The leading date, the day it was made, when it is a calendar date. */
+	made?: string;
+	due?: string;
+	/** The bullet without its marker and its `due:` field. */
+	text: string;
+	/** Problems with the leading date and `due:`; other labels are not read on a promise. */
+	problems: string[];
+};
+
+/** The promises under CURRENT's `## Promises`, outside fences; none when a fence never closes. */
+export function currentPromises(text: string, today: Date): CurrentPromise[] {
+	if (journalFenceProblem(text)) return [];
+	const all = text.split("\n");
+	const prose = proseLines(text);
+	const start = prose.findIndex(({ line }) => /^##\s+promises\b/i.test(line));
+	const heading = prose[start];
+	if (!heading) return [];
+	const end =
+		prose.slice(start + 1).find(({ line }) => /^#{1,2}\s/.test(line))?.n ??
+		all.length + 1;
+	const promises: CurrentPromise[] = [];
+	let first: number | undefined;
+	let last = 0;
+	const finish = () => {
+		if (first === undefined) return;
+		const raw = all.slice(first - 1, last).join("\n");
+		const { result, visibleLines, spans, maskedLines, ranges } = scan(
+			raw,
+			today,
+		);
+		const due = spans.due;
+		const lines = visibleLines.map((line, index) =>
+			due && due.n === index + 1
+				? line.slice(0, due.from) + line.slice(due.to)
+				: line,
+		);
+		const body = lines
+			.join(" ")
+			.replace(/^[-*][ \t]+/, "")
+			.replace(/\s+/g, " ")
+			.trim();
+		const promise: CurrentPromise = {
+			line: first,
+			endLine: last,
+			text: body,
+			problems: result.problems.filter((problem) => problem.startsWith("`due")),
+		};
+		const leading = body.match(/^(\d{4}-\d{2}-\d{2})(?![\w-])/)?.[1];
+		if (leading) {
+			if (Number.isNaN(localDate(leading).getTime()))
+				promise.problems.push(`\`${leading}\` is not a date`);
+			else promise.made = leading;
+		}
+		if (result.due) promise.due = result.due;
+		// Candidates come from the masked text outside the `due:` fields, so a date
+		// in a code span is literal, and no other label's value hides one: a
+		// promise reads only `due:`.
+		const outside = maskedLines
+			.map((line, index) => {
+				let kept = line;
+				for (const range of ranges.filter(
+					({ label, n }) => label === "due" && n === index + 1,
+				))
+					kept =
+						kept.slice(0, range.from) +
+						" ".repeat(range.to - range.from) +
+						kept.slice(range.to);
+				return kept;
+			})
+			.join(" ");
+		for (const [, unread] of outside.matchAll(
+			/\bdue:?\s+(\d{4}-\d{2}-\d{2})(?![\w-])/gi,
+		))
+			promise.problems.push(
+				`\`due: ${unread}\` is not at the start of a line or after a semicolon and is not read`,
+			);
+		promises.push(promise);
+		first = undefined;
+	};
+	for (const { n, line } of prose) {
+		if (n <= heading.n || n >= end) continue;
+		if (
+			first !== undefined &&
+			n === last + 1 &&
+			/^[ \t]/.test(line) &&
+			line.trim()
+		) {
+			last = n;
+			continue;
+		}
+		finish();
+		if (/^[-*][ \t]+/.test(line)) {
+			first = n;
+			last = n;
+		}
+	}
+	finish();
+	return promises;
 }

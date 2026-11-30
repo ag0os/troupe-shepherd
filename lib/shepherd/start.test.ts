@@ -350,6 +350,7 @@ test("JSON counts each printed source body and findings and sums sources", () =>
 	expect(json.findings.length).toBeGreaterThan(1);
 	expect(json.words.findings).toBeGreaterThan(1);
 	for (const [key, heading, next] of [
+		["due", "Due", "CURRENT.md"],
 		["current", "CURRENT.md", "Pending"],
 		["pending", "Pending", "Journal"],
 		["journal", "Journal", "MEMORY.md"],
@@ -367,7 +368,8 @@ test("JSON counts each printed source body and findings and sums sources", () =>
 		expect(json.words[key]).toBe(words(body));
 	}
 	expect(json.words.start).toBe(
-		json.words.current +
+		json.words.due +
+			json.words.current +
 			json.words.pending +
 			json.words.journal +
 			json.words.memoryIndex +
@@ -464,4 +466,285 @@ test("registered pending template distinguishes identical, empty and whitespace 
 		"(empty file)",
 		"(empty file)",
 	]);
+});
+
+const QUESTION =
+	"which mail provider sends the receipts: Alder, the one in use, dearer; or Birch, cheaper, with a two day migration that touches every template and the sending domain's records, so the work waits on it";
+const DUE_CURRENT = [
+	"# Current",
+	"Updated: 2026-10-05",
+	"",
+	"## Promises",
+	"- 2026-10-01 to the user: say when the import finishes",
+	"- 2026-10-01 to the bookkeeper: send the corrected totals; due: 2026-10-05",
+	"- 2026-10-01 to the user: the summary; due: 2026-02-30",
+	"## Items",
+	"- **SCHEDULED** renew the sample domain; due: 2026-10-03",
+	"- **ASK** which mail provider sends the receipts: Alder, the one in use, dearer; or Birch, cheaper, with a two day migration that touches every template and",
+	"  the sending domain's records, so the work waits on it",
+	"  since: 2026-10-01; asked: 2026-10-01",
+	"  stops: the receipts item",
+	"  default: 2026-10-04 stay on Alder (one settings line)",
+	"- **ASK** which invoice layout: compact or itemised",
+	"  since: 2026-09-20; asked: 2026-09-20, 2026-09-25",
+	"  stops: the first invoice run",
+	"  default: none: the client sees it",
+	"  parked: 2026-09-25",
+	"- **SCHEDULED** file the return; due: 2026-10-09",
+	"- **SCHEDULED** call the registrar",
+	"- **ASK** which font: serif or sans",
+	"  since: 2026-09-20; asked: 2026-09-20",
+	"  default: none: the user chooses",
+	"  parked: 2026-09-25",
+	"- **WAITING** on the printer; due: 2026-10-01",
+	"- **SCHEDULED** send the reminder; due: 2026-10-04; default: 2026-10-02 send it anyway",
+	"  asked: 2026-09-20, 2026-09-25; parked: 2026-09-25",
+	"- **ASK** which colour: blue or green",
+	"  default: 2026-10-04 keep blue",
+	"- **SCHEDULED** pay the invoice; due: 2026-10-06",
+	"",
+].join("\n");
+const DUE_BODY = [
+	"Listed, not authorized: core, Work tracking, and shepherd tool guide decisions say what each needs.",
+	"SCHEDULED entries due:",
+	"  CURRENT.md:9  due 2026-10-03 (2 days ago)  renew the sample domain",
+	"  CURRENT.md:27  due 2026-10-04 (1 day ago)  send the reminder",
+	"Defaults due:",
+	`  CURRENT.md:10  default 2026-10-04 (1 day ago)  ${QUESTION} -> stay on Alder (one settings line)`,
+	"Promises due:",
+	"  CURRENT.md:6  due 2026-10-05 (today)  2026-10-01 to the bookkeeper: send the corrected totals",
+	"Promises open, not due: 2 (CURRENT.md lines 5, 7)",
+	"Parked decisions: 1 (CURRENT.md line 15); for you, not for a message",
+].join("\n");
+const DUE_CODES = ["scheduled-due", "ask-default-due", "promise-due"];
+function started(f: ReturnType<typeof fixture>) {
+	const options = { today: f.env.now };
+	return {
+		human: runStart(f.workspace, f.tree, f.env, f.config, {
+			...options,
+			json: false,
+		}).text,
+		json: JSON.parse(
+			runStart(f.workspace, f.tree, f.env, f.config, { ...options, json: true })
+				.text,
+		),
+	};
+}
+const sectionBody = (human: string, heading: string) =>
+	human.split(`\n## ${heading}\n`)[1]?.split("\n\n## ")[0];
+
+// `## Due` follows the verdict and precedes CURRENT, and reads `none` when nothing is due, open or parked.
+test("Due sits between the verdict and CURRENT and reads none when nothing is listed", () => {
+	const f = fixture({
+		"CURRENT.md":
+			"# Current\nUpdated: 2026-10-05\n\n## Items\n- **NEXT** work\n- **SCHEDULED** file the return; due: 2026-10-09\n",
+	});
+	const { human, json } = started(f);
+	const headings = human
+		.split("\n")
+		.filter((line) => line.startsWith("## "))
+		.slice(0, 3);
+	expect(headings).toEqual(["## Verdict", "## Due", "## CURRENT.md"]);
+	expect(sectionBody(human, "Due")).toBe("none");
+	expect(json.due).toEqual({
+		status: "ok",
+		scheduled: [],
+		defaults: [],
+		promises: [],
+		promisesOpen: null,
+		parked: null,
+	});
+});
+
+// Each due entry appears once, under Due and not under Check; its question is whole; open promises and parks are counted.
+test("Due lists each due entry whole, counts open promises and parks, and Check leaves them out", () => {
+	const f = fixture({ "CURRENT.md": DUE_CURRENT });
+	const findings = checkWorkspace(
+		f.workspace,
+		f.tree,
+		f.config,
+		f.env.now,
+		f.env.home,
+		f.env,
+	);
+	const due = findings.filter(({ code }) => DUE_CODES.includes(code));
+	expect(due.map(({ code, line }) => [code, line])).toEqual([
+		["promise-due", 6],
+		["scheduled-due", 9],
+		["ask-default-due", 10],
+		["scheduled-due", 27],
+	]);
+	const { human, json } = started(f);
+	expect(sectionBody(human, "Due")).toBe(DUE_BODY);
+	const check = sectionBody(human, "Check") ?? "";
+	for (const finding of due) expect(check).not.toContain(finding.message);
+	// Every other new warning appears under Check as usual.
+	expect(check).toContain(
+		"CURRENT.md:21  SCHEDULED entry has no `due: YYYY-MM-DD`",
+	);
+	// A promise with an invalid due is counted open and reported; a park with one ask is no park;
+	// a due default without `since:` is not under Due and its entry warns under Check (choice 4).
+	expect(check).toContain("CURRENT.md:7  `due: 2026-02-30` is not a date");
+	expect(check).toContain(
+		"CURRENT.md:22  open since 2026-09-20, 15 days ago, past the 3-day window, parked 2026-09-25 with fewer than two asks recorded",
+	);
+	expect(check).toContain(
+		"CURRENT.md:29  ASK entry has no `since: YYYY-MM-DD`",
+	);
+	expect(json.words.findings).toBe(words(check));
+	const shown = findings.filter(
+		({ level, code }) => level !== "info" && !DUE_CODES.includes(code),
+	);
+	expect(check.split("\n")[0]).toBe(
+		`${shown.filter(({ level }) => level === "error").length} errors, ${shown.filter(({ level }) => level === "warn").length} warnings`,
+	);
+	expect(check.split("\n")).toHaveLength(shown.length + 1);
+	expect(human.split(QUESTION)).toHaveLength(2);
+	// The JSON's `due` object matches the printed section, and `findings` keeps every shown finding.
+	expect(json.due).toEqual({
+		status: "ok",
+		scheduled: [
+			{ line: 9, date: "2026-10-03", age: 2, text: "renew the sample domain" },
+			{ line: 27, date: "2026-10-04", age: 1, text: "send the reminder" },
+		],
+		defaults: [
+			{
+				line: 10,
+				date: "2026-10-04",
+				age: 1,
+				text: `${QUESTION} -> stay on Alder (one settings line)`,
+			},
+		],
+		promises: [
+			{
+				line: 6,
+				date: "2026-10-05",
+				age: 0,
+				text: "2026-10-01 to the bookkeeper: send the corrected totals",
+			},
+		],
+		promisesOpen: { count: 2, lines: [5, 7] },
+		parked: { count: 1, lines: [15] },
+	});
+	expect(
+		json.findings.filter(({ code }: { code: string }) =>
+			DUE_CODES.includes(code),
+		),
+	).toEqual(due);
+	expect(json.words.due).toBe(words(DUE_BODY));
+});
+
+// Due and the findings it takes out of Check use the date runStart is given.
+test("Due's ages and the findings left out of Check move with the date", () => {
+	const f = fixture({ "CURRENT.md": DUE_CURRENT });
+	const tomorrow = new Date(f.env.now.getTime() + 86_400_000);
+	const run = (json: boolean) =>
+		runStart(f.workspace, f.tree, f.env, f.config, { json, today: tomorrow })
+			.text;
+	const human = run(false);
+	const due = sectionBody(human, "Due") ?? "";
+	expect(due).toContain(
+		"  CURRENT.md:9  due 2026-10-03 (3 days ago)  renew the sample domain",
+	);
+	expect(due).toContain(
+		"  CURRENT.md:31  due 2026-10-06 (today)  pay the invoice",
+	);
+	expect(due).toContain(
+		"  CURRENT.md:6  due 2026-10-05 (1 day ago)  2026-10-01 to the bookkeeper",
+	);
+	const check = sectionBody(human, "Check") ?? "";
+	expect(check).not.toContain("due 2026-10-06 (today)");
+	expect(
+		JSON.parse(run(true))
+			.findings.filter(({ code }: { code: string }) => code === "scheduled-due")
+			.map(({ line, message }: { line: number; message: string }) => [
+				line,
+				message.split(";")[0],
+			]),
+	).toEqual([
+		[9, "due 2026-10-03 (3 days ago)"],
+		[27, "due 2026-10-04 (2 days ago)"],
+		[31, "due 2026-10-06 (today)"],
+	]);
+});
+
+// A default's text runs on through its continuation lines, up to the next field line.
+test("a wrapped default is listed whole", () => {
+	const f = fixture({
+		"CURRENT.md": [
+			"## Items",
+			"- **ASK** which mail provider: Alder or Birch",
+			"  since: 2026-10-01; asked: 2026-10-01",
+			"  default: 2026-10-04 stay on Alder (one settings line,",
+			"    nothing sent yet)",
+			"  stops: the receipts",
+			"- **ASK** which layout: compact or wide",
+			"  since: 2026-10-01; asked: 2026-10-01",
+			"  default: 2026-10-04 keep compact; stops: the report",
+			"    the wide one waits",
+			"",
+		].join("\n"),
+	});
+	expect(sectionBody(started(f).human, "Due")?.split("\n").slice(1)).toEqual([
+		"Defaults due:",
+		"  CURRENT.md:2  default 2026-10-04 (1 day ago)  which mail provider: Alder or Birch -> stay on Alder (one settings line, nothing sent yet)",
+		"  CURRENT.md:7  default 2026-10-04 (1 day ago)  which layout: compact or wide -> keep compact",
+	]);
+});
+
+// Open promises and parked decisions use `line N` for one and `lines N, M` for more; only counts print without the fixed line.
+test("Due prints counts alone, with their lines, when nothing is due", () => {
+	const f = fixture({
+		"CURRENT.md":
+			"## Promises\n- 2026-10-01 to the user: a\n- 2026-10-01 to the user: b; due: 2026-10-06\n\n## Items\n- **ASK** q\n  since: 2026-10-01; asked: 2026-10-01, 2026-10-02\n  default: none: x\n  parked: 2026-10-02\n- **ASK** r\n  since: 2026-10-01; asked: 2026-10-01, 2026-10-02\n  default: none: x\n  parked: 2026-10-03\n",
+	});
+	expect(sectionBody(started(f).human, "Due")).toBe(
+		"Promises open, not due: 2 (CURRENT.md lines 2, 3)\nParked decisions: 2 (CURRENT.md lines 6, 10); for you, not for a message",
+	);
+});
+
+// When CURRENT's entries cannot be read, Due says so and never says `none`.
+test("Due says why it cannot read CURRENT, and that CURRENT is missing", () => {
+	const fenced = fixture({
+		"CURRENT.md":
+			"## Promises\n- 2026-10-01 to the user: x; due: 2026-10-01\n\n## Items\n```\n- **SCHEDULED** renew; due: 2026-10-01\n",
+	});
+	const fence = started(fenced);
+	expect(sectionBody(fence.human, "Due")).toBe(
+		"unreadable: fence opened at line 5 is never closed; close or remove it",
+	);
+	expect(fence.json.due).toEqual({
+		status: "unreadable",
+		reason: "fence opened at line 5 is never closed; close or remove it",
+		scheduled: [],
+		defaults: [],
+		promises: [],
+		promisesOpen: null,
+		parked: null,
+	});
+	const noItems = fixture({
+		"CURRENT.md":
+			"# Current\nUpdated: 2026-10-05\n\n## Promises\n- 2026-10-01 to the user: x; due: 2026-10-05\n",
+	});
+	const bare = started(noItems);
+	expect(sectionBody(bare.human, "Due")).toBe(
+		"unreadable: CURRENT.md has no `## Items` section",
+	);
+	// A promise Due could not show stays under Check.
+	expect(sectionBody(bare.human, "Check")).toContain(
+		"promise due 2026-10-05 (today)",
+	);
+	const missing = fixture();
+	rmSync(join(missing.workspace.state, "CURRENT.md"));
+	const gone = started(missing);
+	expect(sectionBody(gone.human, "Due")).toBe("none (CURRENT.md is missing)");
+	expect(gone.json.due.status).toBe("missing");
+	expect(gone.json.words.due).toBe(4);
+});
+
+// The verdict is untouched by due work: a certified workspace with due entries stays CLEAN.
+test("due work leaves a certified verdict CLEAN", () => {
+	const f = fixture({ "CURRENT.md": DUE_CURRENT });
+	f.certify();
+	expect(started(f).json.verdict).toBe("CLEAN");
 });

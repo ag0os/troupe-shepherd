@@ -70,25 +70,30 @@ export function contextTiers(
 	config: Config,
 	onPromptError?: (message: string) => void,
 	toolEnv?: ToolEnv,
+	/** The day Due is counted for; the environment's clock when absent. */
+	today?: Date,
 ): ContextTiers {
 	const state = workspace.state;
 	const journal = join(state, "journal.md");
 	const journalText = existsSync(journal) ? read(journal) : "";
-	const now = new Date();
+	const now = today ?? new Date();
+	const env: ToolEnv = toolEnv ?? {
+		cwd: workspace.dir,
+		home: "",
+		env: {},
+		now,
+		clock: () => now,
+		pidAlive: () => false,
+		runCommand: async () => {
+			throw new Error("context does not run commands");
+		},
+	};
 	const data = collectStart(
 		workspace,
-		toolEnv ?? {
-			cwd: workspace.dir,
-			home: "",
-			env: {},
-			now,
-			clock: () => now,
-			pidAlive: () => false,
-			runCommand: async () => {
-				throw new Error("context does not run commands");
-			},
-		},
+		env,
 		config,
+		undefined,
+		today ?? env.now,
 	);
 	const startFiles = [
 		"CURRENT.md",
