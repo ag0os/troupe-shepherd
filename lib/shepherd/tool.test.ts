@@ -8,6 +8,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { LOCK_REREADS, lockFs } from "./lock";
 import { fakeToolEnv, makeTree } from "./test-support";
 import { isToolCommand, runTool } from "./tool";
 
@@ -1162,6 +1163,39 @@ describe("staged context tool commands", () => {
 			stream: "stdout",
 		});
 	});
+
+	// Obligation: a lock error in `tool unlock` and in the checkpoint's dry run
+	// is reported as a message with exit 1, never as an uncaught error.
+	for (const json of [false, true])
+		test(`unlock reports a lock that never settles with exit 1 (json: ${json})`, async () => {
+			const { cwd, env } = fixture();
+			const lock = join(cwd, ".shepherd/.state.lock");
+			mkdirSync(lock);
+			writeFileSync(
+				join(lock, "owner"),
+				JSON.stringify({ pid: 42, started: env.now.toISOString() }),
+			);
+			const real = lockFs.lstat;
+			let reads = 0;
+			// Every reread sees another directory, so the status never settles.
+			lockFs.lstat = (path) =>
+				path === lock
+					? ({ dev: -1, ino: --reads } as ReturnType<typeof real>)
+					: real(path);
+			let output: Awaited<ReturnType<typeof runTool>>;
+			try {
+				output = await runTool(["unlock"], json ? { json } : {}, env);
+			} finally {
+				lockFs.lstat = real;
+			}
+			expect(output).toEqual({
+				text: `lock \`.shepherd/.state.lock\` changed on each of ${LOCK_REREADS} reads; last: the directory was replaced while it was read\n`,
+				code: 1,
+				stream: "stderr",
+			});
+			expect(existsSync(lock)).toBeTrue();
+			expect(existsSync(join(cwd, ".shepherd/.unlock.lock"))).toBeFalse();
+		});
 
 	test("unlock JSON preserves refusal code and live pid", async () => {
 		const { cwd, env } = fixture();
