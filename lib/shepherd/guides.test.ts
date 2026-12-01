@@ -208,8 +208,8 @@ describe("charter boundary text", () => {
 		);
 	});
 
-	test("core contains exactly 4,193 words", () => {
-		expect(words(readFileSync(join(prompts, "core.md"), "utf8"))).toBe(4193);
+	test("core contains exactly 4,242 words", () => {
+		expect(words(readFileSync(join(prompts, "core.md"), "utf8"))).toBe(4242);
 	});
 
 	test("software references exactly its five declared named slots", () => {
@@ -378,4 +378,15 @@ test("core's Hand off section is exactly its five paragraphs", () => {
 	).toBe(
 		"\nThe budgets you manage include your own. Once you degrade, every judgment is suspect, including the judgment that everything is fine. Output quality falls off well before a window fills, so hand off at the ceiling on the header's Model line, and read your own usage periodically however the host exposes it.\n\nA session held past its ceiling for a go ahead degrades while it waits, so a handoff at the ceiling runs on a standing word: when nothing is mid-flight, hand off without asking, to a successor on the same harness and model. Name the successor in your last message, so a user who comes back to this session finds it; the successor tells the user in its first message. Any other handoff waits for the user's go ahead. Where the charter withdraws the standing word, raise the handoff as you approach the ceiling and wait for the go ahead.\n\nClosing a session cannot be undone. Nothing is mid-flight when the record alone carries all that is in progress: no command, tool call or interactive sequence of yours is running; no delegate runs inside your own session; no act outside the machine is begun with its result unrecorded; no question or request for a yes that you put to the user is still unanswered and unwritten; and nothing the user asked for in this session is both unfinished and unwritten. A delegate in its own session, with its brief on disk and its name under Live sessions, is carried; the successor reads its report where the brief says it lands. If you cannot clear what is mid-flight before the ceiling, tell the user and ask; never stop a delegate to clear it.\n\nFollow `shepherd tool guide handoff`: bring the record up to date and checkpoint it, start a named successor, and close only once it has shown it sees the state. A handoff drops no `SCHEDULED` entry, no `ASK` entry and no promise: each is carried as written, or journaled as done, decided, kept or released.\n\nTaking over from a Shepherd that died without handing off is different: its record stops before its work did. The tell: no handoff brought you here, and the activity line shows work after the last record, or, on Codex or without it, a journal entry or work file is newer than the checkpoint. Recover that work from its session or transcript before your first write, which makes the record look fresh and buries what it never wrote down.\n",
 	);
+});
+
+// The grant rider, what needs the user's agreement and CURRENT's SCHEDULED line are whole lines of core.
+test("core's grant rider, Self evolution and SCHEDULED shape lines are whole lines", () => {
+	const lines = readFileSync(join(prompts, "core.md"), "utf8").split("\n");
+	for (const line of [
+		"- **Offer the grant.** The second time you ask for the same kind of yes in a workspace, offer a standing grant with the ask, in charter words: what it covers, the checks, when it lapses; each repeat costs the user a turn. Journal each yes you ask for as `yes asked: <kind of act>`, so a later session can count. Words of theirs that read as standing permission go back to them as a proposed charter line in the same turn, and count as one yes until confirmed. `shepherd tool guide charter` has the shape and what to offer by reversibility and audience. Before you act under a grant, read it where it is written, the charter or the plan, as it stands now: the copy in this prompt dates from launch, and a grant ends when the user withdraws it.",
+		"- **With explicit user agreement**: anything that changes how you operate, meaning `charter.md`, `.shepherd/integrations/*.md` and any configuration or permission setting. Propose the concrete edit, apply it once agreed, and journal the change and its reason.",
+		"- **SCHEDULED** <one line>; due: YYYY-MM-DD",
+	])
+		expect(lines).toContain(line);
 });
