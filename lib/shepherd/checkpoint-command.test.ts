@@ -25,6 +25,7 @@ import {
 import { loadConfig } from "./config";
 import { contentHash } from "./current-prev";
 import { appendEntries } from "./journal";
+import { LOCK_REREADS, lockFs } from "./lock";
 import { runStart } from "./start";
 import { fakeClock, fakeToolEnv, makeTree, testConfig } from "./test-support";
 import { journalChain } from "./text";
@@ -519,6 +520,38 @@ test("stale lock refuses apply with unlock instruction", async () => {
 	);
 	expect((await f.dry()).text).toContain("lock: stale, left by pid 987654");
 });
+
+// Obligation: a lock error in `tool unlock` and in the checkpoint's dry run
+// is reported as a message with exit 1, never as an uncaught error.
+for (const json of [false, true])
+	test(`dry run reports a lock that never settles with exit 1 (${json ? "JSON" : "text"})`, async () => {
+		const f = fixture({
+			".state.lock/owner": JSON.stringify({
+				pid: 987654,
+				started: "2026-10-08T00:00:00Z",
+			}),
+		});
+		const lock = join(f.workspace.state, ".state.lock");
+		const real = lockFs.lstat;
+		let reads = 0;
+		// Every reread sees another directory, so the status never settles.
+		lockFs.lstat = (path) =>
+			path === lock
+				? ({ dev: -1, ino: --reads } as ReturnType<typeof real>)
+				: real(path);
+		let result: Awaited<ReturnType<typeof f.dry>>;
+		try {
+			result = await f.dry(json);
+		} finally {
+			lockFs.lstat = real;
+		}
+		expect(result).toEqual({
+			code: 1,
+			text: `lock \`.shepherd/.state.lock\` changed on each of ${LOCK_REREADS} reads; last: the directory was replaced while it was read`,
+			stream: "stderr",
+		});
+		expect(existsSync(lock)).toBe(true);
+	});
 
 test("missing CURRENT refuses apply", async () => {
 	const f = fixture();

@@ -587,11 +587,18 @@ export async function runTool(
 			return result(checkpoint.text, checkpoint.code, checkpoint.stream);
 		}
 		if (command === "unlock") {
-			const unlocked = await unlockState(
-				homeWorkspace.state,
-				toolEnv,
-				archiveLockOptions,
-			);
+			let unlocked: Awaited<ReturnType<typeof unlockState>>;
+			try {
+				unlocked = await unlockState(
+					homeWorkspace.state,
+					toolEnv,
+					archiveLockOptions,
+				);
+			} catch (error) {
+				if (error instanceof LockError)
+					return result(error.message, 1, "stderr");
+				throw error;
+			}
 			const { outcome, pid, code } = unlocked;
 			return result(
 				flags.json === true

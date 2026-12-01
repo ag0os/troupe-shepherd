@@ -165,7 +165,13 @@ function dryRun(
 			...(text === undefined ? {} : { text }),
 		};
 	});
-	const status = lockStatus(workspace.state, toolEnv);
+	let status: ReturnType<typeof lockStatus>;
+	try {
+		status = lockStatus(workspace.state, toolEnv);
+	} catch (error) {
+		if (error instanceof LockError) return failure(error.message);
+		throw error;
+	}
 	const lock =
 		status.status === "free"
 			? "free"
