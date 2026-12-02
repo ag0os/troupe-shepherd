@@ -1,10 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DEFAULT_HANDOFF_CEILINGS, DEFAULT_START } from "./config";
 import { recordFreshness } from "./freshness";
-import type { AdapterResult, Running, RunningSessionsResult } from "./sessions";
+import {
+	type AdapterResult,
+	type Running,
+	type RunningSessionsResult,
+	runningSessions,
+} from "./sessions";
 import { liveReports } from "./status";
-import { makeTree } from "./test-support";
+import { fakeToolEnv, makeTree } from "./test-support";
 import { discoverTree } from "./tree";
 
 const cleanups: Array<() => void> = [];
@@ -22,7 +28,14 @@ function running(
 	claude: AdapterResult = available(),
 	codex: AdapterResult = available(),
 ): RunningSessionsResult {
-	return { sessions, claude, codex, herdr: available() };
+	return {
+		sessions,
+		claude,
+		codex,
+		herdr: available(),
+		core: { available: false, reason: "not inside herdr-core", terminals: [] },
+		host: { kind: "none", reason: null, mismatch: false },
+	};
 }
 
 function session(
@@ -209,6 +222,94 @@ describe("liveReports", () => {
 
 		expect(report?.ok).toEqual(["delegate-one"]);
 		expect(report?.shepherd).toEqual([]);
+	});
+});
+
+const SELF_SHELL = 70001;
+
+/** A live terminal record as core lists it, with made up values. */
+function terminal(address: string, fields: Record<string, unknown> = {}) {
+	return {
+		address,
+		name: null,
+		state: "live",
+		pid: 71000,
+		parent: null,
+		cwd: "/work/w",
+		labels: {},
+		die_with_parent: false,
+		status: null,
+		foreground: { argv: ["/bin/zsh", "-l"], name: "zsh", pid: 71000 },
+		...fields,
+	};
+}
+
+/** Running sessions read in a core terminal whose `terminal.list` gives `terminals`. */
+async function onCore(home: string, terminals: unknown[]) {
+	return runningSessions(
+		fakeToolEnv({
+			home,
+			env: {
+				TERM_PROGRAM: "ghostty",
+				HC_TERMINAL_ID: "t1k",
+				HC_TERMINAL_SOCKET: join(home, "scratch-core", "hc.sock"),
+			},
+			runCommand: async ({ argv }) => {
+				throw new Error(`no command runs in a core case: ${argv.join(" ")}`);
+			},
+			coreRequest: async (_socket, method) => {
+				if (method === "terminal.get")
+					return {
+						jsonrpc: "2.0",
+						id: 1,
+						result: terminal("t1k", { pid: SELF_SHELL }),
+					};
+				if (method === "terminal.list")
+					return { jsonrpc: "2.0", id: 1, result: { terminals } };
+				throw new Error(`unexpected core method ${method}`);
+			},
+			parentPid: async (pid) => {
+				if (pid === process.pid) return SELF_SHELL;
+				throw new Error(`no parent known for ${pid}`);
+			},
+		}),
+		{
+			marks: { opening: 1, charter: 1, current: 1, shared: 1 },
+			windows: { doneDays: 1, currentStaleDays: 1, pendingDays: 14 },
+			start: { ...DEFAULT_START },
+			handoffCeilings: { ...DEFAULT_HANDOFF_CEILINGS },
+			codex: {},
+			problems: [],
+		},
+	);
+}
+
+describe("liveReports on herdr-core", () => {
+	test("a labelled Codex terminal on core is live and matches Live sessions", async () => {
+		const { result, tree } = fixture({
+			"root/.shepherd/CURRENT.md": "## Live sessions\n- build-1 codex",
+			"home/.claude/sessions/.keep": "",
+		});
+		const home = join(result.root, "home");
+		const running = await onCore(home, [
+			terminal("t9", {
+				cwd: tree.root.dir,
+				labels: { "shepherd.session": "build-1" },
+				status: { app: "codex", state: "working" },
+				foreground: { argv: ["codex"], name: "codex", pid: 71001 },
+			}),
+		]);
+		const report = liveReports(
+			tree.workspaces,
+			tree,
+			running,
+			home,
+			new Map(),
+		).byWorkspace.get(tree.root.name);
+
+		expect(report?.ok).toEqual(["build-1"]);
+		expect(report?.gone).toEqual([]);
+		expect(report?.unchecked).toEqual([]);
 	});
 });
 

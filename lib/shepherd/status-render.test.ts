@@ -47,6 +47,8 @@ No NEXT is set
 		claude: available([delegate, loose]),
 		herdr: { available: false, reason: "not inside Herdr" },
 		codex: { available: false, reason: "not inside Herdr" },
+		core: { available: false, reason: "not inside herdr-core", terminals: [] },
+		host: { kind: "none", reason: null, mismatch: false },
 	};
 
 	const text = renderStatus(
@@ -87,6 +89,8 @@ test("returns the status JSON shape", () => {
 		claude: unavailable,
 		herdr: unavailable,
 		codex: unavailable,
+		core: { available: false, reason: "not inside herdr-core", terminals: [] },
+		host: { kind: "none", reason: null, mismatch: false },
 	};
 
 	const json = statusJson(
@@ -156,6 +160,12 @@ test("aligns record freshness labels without changing the stored value", () => {
 			claude: unavailable,
 			herdr: unavailable,
 			codex: unavailable,
+			core: {
+				available: false,
+				reason: "not inside herdr-core",
+				terminals: [],
+			},
+			host: { kind: "none", reason: null, mismatch: false },
 		},
 		home,
 		new Map(),
