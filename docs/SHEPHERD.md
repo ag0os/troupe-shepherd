@@ -322,6 +322,7 @@ Init writes no `charter.md`. Launch Shepherd afterwards to agree the charter; `s
 | `path:claude` | Claude Code is executable on PATH |
 | `path:codex` | Codex is executable on PATH; skipped when Codex is not configured |
 | `path:herdr` | Herdr is executable on PATH; absence skips this and its hook checks |
+| `path:hc` | herdr-core's `hc` is executable on PATH; absence skips this and the version check |
 | `path:jq` | `jq` is executable on PATH for the status line |
 | `path:shepherd` | Shepherd on PATH resolves to this binary, comparing realpaths |
 | `packages:base` | The base package location, `packages/` in the binary's checkout, exists and holds at least one package; without it the binary composes without software |

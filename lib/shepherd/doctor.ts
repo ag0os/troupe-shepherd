@@ -203,9 +203,15 @@ export async function runDoctor(toolEnv: ToolEnv): Promise<DoctorResult> {
 		return undefined;
 	};
 	const herdr = onPath("herdr");
-	for (const name of ["claude", "codex", "herdr", "jq"]) {
+	for (const name of ["claude", "codex", "herdr", "hc", "jq"]) {
 		const path = onPath(name);
 		if (path) add(`path:${name}`, "ok", `${name} on PATH: ${path}`);
+		else if (name === "hc")
+			add(
+				"path:hc",
+				"skip",
+				"hc not on PATH; herdr-core checks skipped (Shepherd runs without it)",
+			);
 		else if (name === "codex" && !codexConfigured)
 			add("path:codex", "skip", "codex not on PATH; Codex not configured");
 		else if (name === "herdr")

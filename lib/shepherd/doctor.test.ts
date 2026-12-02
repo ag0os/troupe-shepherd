@@ -247,12 +247,13 @@ describe("doctor filesystem checks", () => {
 		const f = fixture();
 		complete(f);
 		const result = await f.run();
-		expect(result.totals).toEqual({ ok: 13, gap: 0, skip: 0 });
+		expect(result.totals).toEqual({ ok: 13, gap: 0, skip: 1 });
 		expect(doctorExitCode(result)).toBe(0);
 		expect(result.checks.map((entry) => entry.id)).toEqual([
 			"path:claude",
 			"path:codex",
 			"path:herdr",
+			"path:hc",
 			"path:jq",
 			"path:shepherd",
 			"packages:base",
@@ -654,5 +655,28 @@ describe("packages:base (O21, D2)", () => {
 			status: "ok",
 			summary: `base packages: ${join(import.meta.dir, "../../packages")}`,
 		});
+	});
+});
+
+describe("hc on PATH", () => {
+	test("ok with the path when hc is executable on PATH", async () => {
+		const f = fixture({ bins: ["herdr", "hc"] });
+		expect(check(await f.run(), "path:hc")).toMatchObject({
+			status: "ok",
+			summary: `hc on PATH: ${f.bin}/hc`,
+		});
+	});
+	test("a skip when hc is absent or not executable: core is optional", async () => {
+		const f = fixture();
+		const absent = check(await f.run(), "path:hc");
+		writeFileSync(join(f.bin, "hc"), "");
+		chmodSync(join(f.bin, "hc"), 0o644);
+		for (const found of [absent, check(await f.run(), "path:hc")])
+			expect(found).toEqual({
+				id: "path:hc",
+				status: "skip",
+				summary:
+					"hc not on PATH; herdr-core checks skipped (Shepherd runs without it)",
+			});
 	});
 });
