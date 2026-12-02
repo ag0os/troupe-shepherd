@@ -36,6 +36,8 @@ export interface FakeToolEnvOptions {
 	alivePids?: Iterable<number>;
 	runCommand?: ToolEnv["runCommand"];
 	clock?: ToolEnv["clock"];
+	coreRequest?: ToolEnv["coreRequest"];
+	parentPid?: ToolEnv["parentPid"];
 }
 
 /** Build a deterministic ToolEnv for Shepherd unit tests. */
@@ -46,6 +48,8 @@ export function fakeToolEnv({
 	alivePids = [],
 	runCommand = async () => ({ exitCode: 1, stdout: "", stderr: "" }),
 	clock,
+	coreRequest,
+	parentPid,
 }: FakeToolEnvOptions): ToolEnv {
 	const alive = new Set(alivePids);
 	const now = new Date("2026-10-05T12:00:00Z");
@@ -57,6 +61,8 @@ export function fakeToolEnv({
 		clock: clock ?? (() => new Date(now)),
 		runCommand,
 		pidAlive: (pid) => alive.has(pid),
+		...(coreRequest ? { coreRequest } : {}),
+		...(parentPid ? { parentPid } : {}),
 	};
 }
 

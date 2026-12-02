@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import type { CommandRequest, CommandResult } from "troupe";
 import type { Config } from "./config";
+import type { CoreReply } from "./core-socket";
 
 export type Running = {
 	name: string;
@@ -27,6 +28,14 @@ export type ToolEnv = {
 	packageBase?: string;
 	runCommand: (request: CommandRequest) => Promise<CommandResult>;
 	pidAlive: (pid: number) => boolean;
+	/** One request to a core socket; `coreRequest` in core-socket.ts when absent. */
+	coreRequest?: (
+		socket: string,
+		method: string,
+		params: Record<string, unknown>,
+	) => Promise<CoreReply>;
+	/** The parent of a process; `ps -o ppid= -p <pid>` through `runCommand` when absent. */
+	parentPid?: (pid: number) => Promise<number>;
 };
 
 export type RunningSessionsResult = {
