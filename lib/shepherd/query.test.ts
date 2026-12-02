@@ -2,6 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { assessCheckpoint, coveredPaths, hashPaths } from "./checkpoint";
+import type { CoreReply } from "./core-socket";
 import type { ToolEnv } from "./sessions";
 import {
 	fakeToolEnv,
@@ -1021,7 +1022,7 @@ function sessionsTree(
 					alivePids: alive,
 					env: {
 						XDG_CONFIG_HOME: join(fixture.base, "xdg"),
-						...(agents ? { HERDR_ENV: "1" } : {}),
+						...(agents ? { HERDR_ENV: "1", TERM_PROGRAM: "herdr" } : {}),
 						...env,
 					},
 					runCommand: async ({ argv }) => {
@@ -1086,7 +1087,11 @@ describe("tool query sessions", () => {
 			homes: [],
 			failures: [],
 		});
-		expect(codes(json)).toEqual(["source-unavailable", "source-unavailable"]);
+		expect(codes(json)).toEqual([
+			"source-unavailable",
+			"source-unavailable",
+			"source-unavailable",
+		]);
 		expect(calls).toEqual([]);
 	});
 
@@ -1228,7 +1233,11 @@ describe("tool query sessions", () => {
 		expect(bad.code).toBe(1);
 		expect(bad.json.prefix).toBeNull();
 		expect(bad.json.claude.sessions[0].prefixMatch).toBeNull();
-		expect(codes(bad.json)).toEqual(["config-invalid", "source-unavailable"]);
+		expect(codes(bad.json)).toEqual([
+			"config-invalid",
+			"source-unavailable",
+			"source-unavailable",
+		]);
 		expect(bad.json.problems[0].file).toBe(
 			join(invalid.a, ".shepherd", "config.json"),
 		);
@@ -1246,6 +1255,7 @@ describe("tool query sessions", () => {
 		expect(value.json.prefix).toBeNull();
 		expect(codes(value.json)).toEqual([
 			"record-unsafe",
+			"source-unavailable",
 			"source-unavailable",
 			"source-unavailable",
 		]);
@@ -1544,6 +1554,409 @@ describe("tool query sessions", () => {
 		expect(bare.text).toContain("herdr: unavailable (not inside Herdr)\n");
 		expect(bare.text).toContain("codex names: not consulted\n");
 		expect(bare.notice).toContain("not inside Herdr");
+	});
+});
+
+const SELF_SHELL = 70001;
+
+/** A terminal record as core lists it, with made up values. */
+function coreTerminal(address: string, fields: Record<string, unknown> = {}) {
+	const pid = Number(fields.pid ?? 71000);
+	return {
+		address,
+		name: null,
+		state: "live",
+		pid,
+		parent: null,
+		cwd: "/elsewhere",
+		labels: {},
+		turn: 0,
+		keep: false,
+		die_with_parent: false,
+		status: null,
+		foreground: { argv: ["/bin/zsh", "-l"], name: "zsh", pid },
+		...fields,
+	};
+}
+
+/**
+ * A core terminal's ToolEnv over a sessions tree: detection proves `t1k`
+ * through fakes, `terminal.list` answers `terminals` (or `list`), and every
+ * call is recorded. A command fails the run.
+ */
+function coreEnv(
+	fixture: ReturnType<typeof sessionsTree>,
+	cwd: string,
+	terminals: unknown[],
+	{
+		env = {},
+		alive = [],
+		list,
+		parentPid,
+	}: {
+		env?: Record<string, string>;
+		alive?: number[];
+		list?: () => Promise<CoreReply>;
+		parentPid?: (pid: number) => Promise<number>;
+	} = {},
+) {
+	const requests: Array<{ socket: string; method: string; params: unknown }> =
+		[];
+	const walked: number[] = [];
+	const commands: string[][] = [];
+	const socket = join(fixture.base, "scratch-core", "hc.sock");
+	const toolEnv = fixture.env(cwd, {
+		alivePids: alive,
+		env: {
+			XDG_CONFIG_HOME: join(fixture.base, "xdg"),
+			TERM_PROGRAM: "ghostty",
+			HC_TERMINAL_ID: "t1k",
+			HC_TERMINAL_SOCKET: socket,
+			...env,
+		},
+		runCommand: async ({ argv }) => {
+			commands.push([...argv]);
+			throw new Error(`no command runs in a core case: ${argv.join(" ")}`);
+		},
+		coreRequest: async (path, method, params) => {
+			requests.push({ socket: path, method, params });
+			if (method === "terminal.get")
+				return {
+					jsonrpc: "2.0",
+					id: 1,
+					result: coreTerminal("t1k", { pid: SELF_SHELL }),
+				};
+			if (method === "terminal.list")
+				return list ? list() : { jsonrpc: "2.0", id: 1, result: { terminals } };
+			throw new Error(`unexpected core method ${method}`);
+		},
+		parentPid:
+			parentPid ??
+			(async (pid) => {
+				walked.push(pid);
+				if (pid === process.pid) return SELF_SHELL;
+				throw new Error(`no parent known for ${pid}`);
+			}),
+	});
+	return { env: toolEnv, requests, walked, commands, socket };
+}
+
+const SHEPHERD = {
+	pid: 201,
+	name: "ws-1013",
+	sessionId: "c-1",
+	status: "idle",
+};
+
+describe("tool query sessions on herdr-core", () => {
+	test("one run makes detection's terminal.get, the ancestor walk and one terminal.list, and no command", async () => {
+		const fixture = sessionsTree();
+		const { env, requests, walked, commands, socket } = coreEnv(
+			fixture,
+			fixture.a,
+			[],
+		);
+		const { code } = await query(["sessions"], env);
+		expect(code).toBe(0);
+		expect(requests).toEqual([
+			{ socket, method: "terminal.get", params: { terminal: "t1k" } },
+			{ socket, method: "terminal.list", params: { all: true } },
+		]);
+		expect(walked).toEqual([process.pid]);
+		expect(commands).toEqual([]);
+	});
+
+	test("renders the inventory beside the registry, with core's line and no problem", async () => {
+		const fixture = sessionsTree();
+		fixture.register([{ ...SHEPHERD, cwd: fixture.a }]);
+		const { env } = coreEnv(
+			fixture,
+			fixture.a,
+			[
+				coreTerminal("t1k", { pid: SELF_SHELL }),
+				coreTerminal("t9", {
+					pid: 71009,
+					parent: "t1k",
+					cwd: join(fixture.a, "sub"),
+					labels: {
+						"shepherd.session": "delegate-cdx-1",
+						"shepherd.item": "evals",
+					},
+					status: { app: "codex", state: "working" },
+					foreground: { argv: ["codex"], name: "codex", pid: 71009 },
+				}),
+				coreTerminal("t1b", {
+					state: "finished",
+					cwd: fixture.a,
+					labels: { "shepherd.session": "ws-build-1" },
+					foreground: undefined,
+				}),
+				coreTerminal("t1c", {
+					pid: 201,
+					cwd: fixture.a,
+					status: { app: "claude-code", state: "working" },
+					foreground: { argv: ["claude"], name: "2.1.334", pid: 201 },
+				}),
+			],
+			{ alive: [201] },
+		);
+		expect(await runTool(["query", "sessions"], {}, env)).toEqual({
+			text: [
+				"prefix: ws",
+				"caller: none (none)",
+				"listed ws-1013  CURRENT.md:7",
+				"listed ws-1012b (retired)  CURRENT.md:8",
+				"listed delegate-cdx-1 (codex)  CURRENT.md:9",
+				`claude ws-1013 pid 201 idle ${fixture.a}  (listed, prefix)`,
+				`core codex delegate-cdx-1 t9 working ${join(fixture.a, "sub")}  (listed, no prefix) item=evals (parent t1k holds a shell)`,
+				`core - ws-build-1 t1b finished ${fixture.a}  (unlisted, prefix)`,
+				`core claude (unnamed) t1c working ${fixture.a}  (unlisted, no prefix) registry=ws-1013`,
+				"claude registry: 1 session",
+				"herdr: unavailable (not inside Herdr)",
+				"core: 3 terminals (1 other not in the inventory)",
+				"codex names: not consulted",
+				"",
+			].join("\n"),
+			code: 0,
+			stream: "stdout",
+		});
+	});
+
+	test("a leaked HERDR_ENV runs no herdr command and adds no problem", async () => {
+		const fixture = sessionsTree();
+		fixture.register([{ ...SHEPHERD, cwd: fixture.a }]);
+		const { env, commands } = coreEnv(fixture, fixture.a, [], {
+			env: { HERDR_ENV: "1", HERDR_PANE_ID: "p_3" },
+			alive: [201],
+		});
+		const { code, json } = await query(["sessions"], env);
+		expect(code).toBe(0);
+		expect(commands.filter(([bin]) => bin === "herdr" || bin === "hc")).toEqual(
+			[],
+		);
+		expect(json.host).toBe("core");
+		expect(json.herdr).toEqual({
+			available: false,
+			reason: "not inside Herdr",
+			agents: [],
+		});
+		expect(json.core).toEqual({
+			available: true,
+			reason: null,
+			terminals: [],
+			others: 0,
+		});
+		expect(json.codexNames.consulted).toBeFalse();
+		expect(json.problems).toEqual([]);
+	});
+
+	test("shows a labelled delegate in its workspace only, and an unlabelled one where its folder is owned", async () => {
+		const fixture = sessionsTree();
+		const foreign = join(fixture.base, "repos", "tool");
+		const terminals = [
+			coreTerminal("t2a", {
+				cwd: foreign,
+				labels: {
+					"shepherd.session": "cdx-far",
+					"shepherd.workspace": fixture.a,
+				},
+				status: { app: "codex", state: "idle" },
+			}),
+			coreTerminal("t2b", {
+				cwd: foreign,
+				labels: {
+					"shepherd.session": "claude-far",
+					"shepherd.workspace": fixture.a,
+				},
+				status: { app: "claude-code", state: "done" },
+			}),
+			coreTerminal("t2c", {
+				cwd: fixture.a,
+				labels: {
+					"shepherd.session": "moved",
+					"shepherd.workspace": fixture.b,
+				},
+				status: { app: "codex", state: "idle" },
+			}),
+			coreTerminal("t2d", {
+				cwd: join(fixture.b, "repo"),
+				status: { app: "codex", state: "working" },
+			}),
+			coreTerminal("t2e", {
+				cwd: foreign,
+				labels: { "shepherd.session": "delegate-cdx-1" },
+				status: { app: "codex", state: "working" },
+			}),
+		];
+		const shown = async (cwd: string) =>
+			(
+				await query(["sessions"], coreEnv(fixture, cwd, terminals).env)
+			).json.core.terminals.map(({ address }: { address: string }) => address);
+		expect(await shown(fixture.a)).toEqual(["t2a", "t2b", "t2e"]);
+		expect(await shown(fixture.b)).toEqual(["t2c", "t2d"]);
+	});
+
+	test("marks every parent state but an agent's and no parent", async () => {
+		const fixture = sessionsTree();
+		const child = (address: string, parent: string | null) =>
+			coreTerminal(address, {
+				cwd: fixture.a,
+				parent,
+				labels: { "shepherd.session": `ws-${address}` },
+				status: { app: "codex", state: "idle" },
+			});
+		const { env } = coreEnv(fixture, fixture.a, [
+			coreTerminal("p1", { status: { app: "claude-code", state: "done" } }),
+			coreTerminal("p2"),
+			coreTerminal("p3", {
+				foreground: { argv: ["vim"], name: "vim", pid: 75000 },
+			}),
+			coreTerminal("p4", { state: "finished", foreground: undefined }),
+			child("c1", "p1"),
+			child("c2", "p2"),
+			child("c3", "p3"),
+			child("c4", "p4"),
+			child("c5", "p9"),
+			child("c6", null),
+		]);
+		const { text } = await runTool(["query", "sessions"], {}, env);
+		expect(
+			text
+				.split("\n")
+				.filter((line) => line.startsWith("core codex"))
+				.map((line) => line.split("(unlisted, prefix)")[1]),
+		).toEqual([
+			"",
+			" (parent p2 holds a shell)",
+			" (parent p3 reports no status)",
+			" (parent p4 has finished)",
+			" (parent p9 is absent)",
+			"",
+		]);
+	});
+
+	test("a listed name whose terminal reports no status gives no session-gone, a finished one does", async () => {
+		const fixture = sessionsTree({
+			"root/a/.shepherd/CURRENT.md":
+				"## Live sessions\n- ws-quiet: delegate\n- ws-closed: delegate\n",
+		});
+		fixture.register([{ pid: 301, name: "b-1013", cwd: fixture.b }]);
+		const { json } = await query(
+			["sessions"],
+			coreEnv(
+				fixture,
+				fixture.a,
+				[
+					coreTerminal("t5a", {
+						cwd: fixture.a,
+						labels: { "shepherd.session": "ws-quiet" },
+						foreground: { argv: ["claude"], name: "2.1.334", pid: 71500 },
+					}),
+					coreTerminal("t5b", {
+						cwd: fixture.a,
+						state: "finished",
+						labels: { "shepherd.session": "ws-closed" },
+						foreground: undefined,
+					}),
+				],
+				{ alive: [301] },
+			).env,
+		);
+		expect(
+			json.drift.map(({ code, name }: { code: string; name: string }) => [
+				code,
+				name,
+			]),
+		).toEqual([["session-gone", "ws-closed"]]);
+	});
+
+	test("core unavailable by a failed proof or a failed terminal.list: one problem, Herdr's left out", async () => {
+		const fixture = sessionsTree();
+		fixture.register([{ ...SHEPHERD, cwd: fixture.a }]);
+		for (const [options, reason, host] of [
+			[
+				{
+					parentPid: async () => {
+						throw new Error("operation not permitted");
+					},
+				},
+				"the ancestor walk failed: operation not permitted",
+				"none",
+			],
+			[
+				{
+					list: async () => {
+						throw new Error("scratch: the reply is too long");
+					},
+				},
+				"terminal.list failed: scratch: the reply is too long",
+				"core",
+			],
+		] as const) {
+			const { env } = coreEnv(fixture, fixture.a, [], {
+				...options,
+				alive: [201],
+			});
+			const { code, json } = await query(["sessions"], env);
+			expect(code).toBe(0);
+			expect(json.host).toBe(host);
+			expect(json.core).toEqual({ available: false, reason, terminals: [] });
+			expect(json.problems).toEqual([
+				{
+					code: "source-unavailable",
+					file: "terminal.list",
+					message: `herdr-core unavailable: ${reason}`,
+				},
+			]);
+			const { text } = await runTool(["query", "sessions"], {}, env);
+			expect(text).toContain(
+				`herdr: unavailable (not inside Herdr)\ncore: unavailable (${reason})\n`,
+			);
+		}
+	});
+
+	test("with no host both host lines are unavailable and each adds a problem", async () => {
+		const fixture = sessionsTree();
+		fixture.register([{ ...SHEPHERD, cwd: fixture.a }]);
+		const { env } = fixture.sessionsEnv(fixture.a, { alive: [201] });
+		const { json } = await query(["sessions"], env);
+		expect(json.host).toBe("none");
+		expect(json.problems).toEqual([
+			{
+				code: "source-unavailable",
+				file: "herdr agent list",
+				message: "Herdr unavailable: not inside Herdr",
+			},
+			{
+				code: "source-unavailable",
+				file: "terminal.list",
+				message: "herdr-core unavailable: not inside herdr-core",
+			},
+		]);
+		const { text } = await runTool(["query", "sessions"], {}, env);
+		expect(text).toContain(
+			"herdr: unavailable (not inside Herdr)\ncore: unavailable (not inside herdr-core)\n",
+		);
+	});
+
+	test("on the TUI the JSON gains host and an unavailable core, with no problem and no core line", async () => {
+		const fixture = sessionsTree();
+		fixture.register([{ ...SHEPHERD, cwd: fixture.a }]);
+		const { env } = fixture.sessionsEnv(fixture.a, {
+			agents: [],
+			alive: [201],
+		});
+		const { json } = await query(["sessions"], env);
+		expect(json.host).toBe("tui");
+		expect(json.core).toEqual({
+			available: false,
+			reason: "not inside herdr-core",
+			terminals: [],
+		});
+		expect(json.problems).toEqual([]);
+		expect((await runTool(["query", "sessions"], {}, env)).text).not.toContain(
+			"core:",
+		);
 	});
 });
 

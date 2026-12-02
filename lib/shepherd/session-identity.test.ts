@@ -79,7 +79,7 @@ async function identityFixture({
 			XDG_CONFIG_HOME: join(tree.root, "xdg"),
 			CLAUDE_PID: "4242",
 			CLAUDE_CODE_SESSION_ID: IDENTITY_SESSION,
-			...(herdrAgents ? { HERDR_ENV: "1" } : {}),
+			...(herdrAgents ? { HERDR_ENV: "1", TERM_PROGRAM: "herdr" } : {}),
 		},
 		runCommand: async () =>
 			jsonCommandResult({ result: { agents: herdrAgents?.(dir) ?? [] } }),

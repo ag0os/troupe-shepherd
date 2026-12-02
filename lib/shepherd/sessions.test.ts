@@ -2,14 +2,20 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { utimesSync } from "node:fs";
 import { join } from "node:path";
 import { type Config, DEFAULT_HANDOFF_CEILINGS, DEFAULT_START } from "./config";
+import type { CoreReply } from "./core-socket";
+import type { Host } from "./host";
+import { sessionView } from "./session-view";
 import {
 	claudeRegistry,
 	claudeSessions,
 	codexThreadNames,
+	coreInventory,
 	herdrSessions,
 	latestClaudeTranscriptMtime,
 	namedSessions,
+	type Running,
 	runningSessions,
+	silentTerminals,
 } from "./sessions";
 import { fakeToolEnv, jsonCommandResult, makeTree } from "./test-support";
 
@@ -147,7 +153,7 @@ describe("Herdr adapter", () => {
 		const calls: string[][] = [];
 		const toolEnv = fakeToolEnv({
 			home,
-			env: { HERDR_ENV: "1" },
+			env: { HERDR_ENV: "1", TERM_PROGRAM: "herdr" },
 			runCommand: async ({ argv }) => {
 				calls.push(argv);
 				return jsonCommandResult({
@@ -196,7 +202,7 @@ describe("Herdr adapter", () => {
 			const adapter = await herdrSessions(
 				fakeToolEnv({
 					home,
-					env: { HERDR_ENV: "1" },
+					env: { HERDR_ENV: "1", TERM_PROGRAM: "herdr" },
 					runCommand: async () => result,
 				}),
 			);
@@ -209,7 +215,7 @@ describe("Herdr adapter", () => {
 		const result = await herdrSessions(
 			fakeToolEnv({
 				home,
-				env: { HERDR_ENV: "1" },
+				env: { HERDR_ENV: "1", TERM_PROGRAM: "herdr" },
 				runCommand: () => new Promise(() => {}),
 			}),
 			5,
@@ -276,7 +282,7 @@ describe("Codex adapter", () => {
 		const result = await runningSessions(
 			fakeToolEnv({
 				home,
-				env: { HERDR_ENV: "1" },
+				env: { HERDR_ENV: "1", TERM_PROGRAM: "herdr" },
 				runCommand: async () =>
 					jsonCommandResult({
 						result: {
@@ -366,6 +372,660 @@ describe("claudeRegistry", () => {
 				derived: true,
 			},
 			{ name: "forge-1016", cwd: "/w", status: "?", harness: "claude" },
+		]);
+	});
+});
+
+const SELF_TERMINAL = "t1k";
+const SELF_SHELL = 70001;
+
+type Call = { socket: string; method: string; params: unknown };
+
+/** A terminal record as `terminal.list` gives it, with made up values. */
+function terminal(address: string, fields: Record<string, unknown> = {}) {
+	const pid = Number(fields.pid ?? 71000);
+	return {
+		address,
+		name: null,
+		state: "live",
+		pid,
+		parent: null,
+		cwd: "/work/w",
+		labels: {},
+		title: "",
+		turn: 0,
+		keep: false,
+		notify: false,
+		die_with_parent: false,
+		argv: ["/bin/zsh", "-l"],
+		status: null,
+		foreground: { argv: ["/bin/zsh", "-l"], cwd: "/work/w", name: "zsh", pid },
+		...fields,
+	};
+}
+
+/**
+ * A core terminal's ToolEnv: detection proves `t1k` through fakes, and
+ * `terminal.list` answers `terminals`. Every way out is recorded; a command
+ * fails the case.
+ */
+function coreCase(
+	home: string,
+	terminals: unknown[],
+	env: Record<string, string> = {},
+	list?: () => Promise<CoreReply>,
+) {
+	const requests: Call[] = [];
+	const commands: string[][] = [];
+	const walked: number[] = [];
+	const socket = join(home, "scratch-core", "hc.sock");
+	const toolEnv = fakeToolEnv({
+		home,
+		env: {
+			TERM_PROGRAM: "ghostty",
+			HC_TERMINAL_ID: SELF_TERMINAL,
+			HC_TERMINAL_SOCKET: socket,
+			...env,
+		},
+		runCommand: async ({ argv }) => {
+			commands.push([...argv]);
+			throw new Error(`no command runs in a core case: ${argv.join(" ")}`);
+		},
+		coreRequest: async (path, method, params) => {
+			requests.push({ socket: path, method, params });
+			if (method === "terminal.get")
+				return {
+					jsonrpc: "2.0",
+					id: 1,
+					result: terminal(SELF_TERMINAL, { pid: SELF_SHELL }),
+				};
+			if (method === "terminal.list")
+				return list
+					? list()
+					: {
+							jsonrpc: "2.0",
+							id: 1,
+							result: { terminals, hidden_finished: 0, machines: [] },
+						};
+			throw new Error(`unexpected core method ${method}`);
+		},
+		parentPid: async (pid) => {
+			walked.push(pid);
+			if (pid === process.pid) return SELF_SHELL;
+			throw new Error(`no parent known for ${pid}`);
+		},
+	});
+	return { toolEnv, requests, commands, walked, socket };
+}
+
+describe("herdr-core source", () => {
+	test("a labelled shell is in the inventory and not live", async () => {
+		const home = fixture({ ".claude/sessions/.keep": "" });
+		const { toolEnv } = coreCase(home, [
+			terminal("t9", { labels: { "shepherd.session": "build-1" } }),
+		]);
+		const result = await runningSessions(toolEnv, config());
+		expect(result.core).toMatchObject({
+			available: true,
+			terminals: [
+				{
+					address: "t9",
+					session: "build-1",
+					agent: false,
+					holds: "shell",
+					harness: null,
+				},
+			],
+		});
+		expect(result.sessions).toEqual([]);
+	});
+
+	test("a leaked HERDR_ENV in a core terminal runs no herdr command", async () => {
+		const home = fixture({ ".claude/sessions/.keep": "" });
+		const { toolEnv, commands } = coreCase(home, [], { HERDR_ENV: "1" });
+		const result = await runningSessions(toolEnv, config());
+		expect(commands.filter(([bin]) => bin === "herdr" || bin === "hc")).toEqual(
+			[],
+		);
+		expect(result.herdr).toEqual({
+			available: false,
+			reason: "not inside Herdr",
+		});
+	});
+	test("coreInventory sends one terminal.list with all to the proven socket and runs no command", async () => {
+		const home = fixture({});
+		const { toolEnv, requests, commands, socket } = coreCase(home, []);
+		const host: Host = {
+			kind: "core",
+			terminal: SELF_TERMINAL,
+			socket,
+			mismatch: false,
+		};
+		expect(await coreInventory(toolEnv, host)).toEqual({
+			available: true,
+			reason: null,
+			terminals: [],
+			others: 0,
+		});
+		expect(requests).toEqual([
+			{ socket, method: "terminal.list", params: { all: true } },
+		]);
+		expect(commands).toEqual([]);
+	});
+
+	test("lists agents and labelled terminals and counts the rest", async () => {
+		const home = fixture({ ".claude/sessions/.keep": "" });
+		const session = (name: string) => ({ "shepherd.session": name });
+		const { toolEnv } = coreCase(home, [
+			terminal(SELF_TERMINAL, { pid: SELF_SHELL }),
+			terminal("t2a", { pid: 72000 }),
+			terminal("t2b", {
+				pid: 72001,
+				argv: ["node", "server.js"],
+				foreground: { argv: ["node", "server.js"], name: "node", pid: 72001 },
+			}),
+			terminal("t2c", {
+				pid: 72002,
+				status: { app: "codex", state: "working" },
+				foreground: { argv: ["codex"], name: "codex", pid: 72002 },
+			}),
+			terminal("t2d", { pid: 72003, labels: session("kept-1") }),
+			terminal("t2e", {
+				pid: 72004,
+				state: "finished",
+				labels: session("ended-1"),
+				foreground: undefined,
+			}),
+			terminal("t2f", {
+				pid: 72005,
+				labels: session("starting-1"),
+				foreground: { argv: ["claude"], name: "2.1.334", pid: 72105 },
+			}),
+			terminal("t2g", {
+				pid: 72006,
+				argv: ["codex"],
+				labels: session("silent-1"),
+				foreground: { argv: ["codex"], name: "codex", pid: 72006 },
+			}),
+			terminal("t2h", {
+				pid: 72007,
+				state: "finished",
+				status: { app: "codex", state: "idle" },
+				foreground: undefined,
+			}),
+		]);
+		const { core, sessions } = await runningSessions(toolEnv, config());
+		if (!core.available) throw new Error(core.reason);
+		expect(
+			core.terminals.map(({ address, agent, holds, harness, session }) => ({
+				address,
+				agent,
+				holds,
+				harness,
+				session,
+			})),
+		).toEqual([
+			{
+				address: "t2c",
+				agent: true,
+				holds: "agent",
+				harness: "codex",
+				session: null,
+			},
+			{
+				address: "t2d",
+				agent: false,
+				holds: "shell",
+				harness: null,
+				session: "kept-1",
+			},
+			{
+				address: "t2e",
+				agent: false,
+				holds: "finished",
+				harness: null,
+				session: "ended-1",
+			},
+			{
+				address: "t2f",
+				agent: false,
+				holds: "unknown",
+				harness: null,
+				session: "starting-1",
+			},
+			{
+				address: "t2g",
+				agent: false,
+				holds: "unknown",
+				harness: null,
+				session: "silent-1",
+			},
+		]);
+		expect(core.others).toBe(4);
+		expect(sessions.map(({ name }) => name)).toEqual(["codex t2c (unnamed)"]);
+	});
+
+	test("only claude-code and codex give a harness, never an inherited name", async () => {
+		const home = fixture({});
+		const app = (name: string) => ({ app: name, state: "working" });
+		const { toolEnv } = coreCase(home, [
+			terminal("t8a", { status: app("toString") }),
+			terminal("t8b", { status: app("constructor") }),
+			terminal("t8c", { status: app("__proto__") }),
+			terminal("t8d", {
+				labels: { "shepherd.session": "odd-1" },
+				status: app("toString"),
+			}),
+		]);
+		const { core, sessions } = await runningSessions(toolEnv, config());
+		if (!core.available) throw new Error(core.reason);
+		expect(
+			core.terminals.map(({ address, harness, session }) => ({
+				address,
+				harness,
+				session,
+			})),
+		).toEqual([{ address: "t8d", harness: null, session: "odd-1" }]);
+		expect(core.others).toBe(3);
+		expect(sessions).toEqual([]);
+	});
+
+	test("Running gains only live Codex terminals with a status, named by their label", async () => {
+		const home = fixture({
+			".claude/sessions/4242.json": JSON.stringify({
+				pid: 4242,
+				name: "ws-1013",
+				sessionId: "c-1",
+				cwd: "/work/w",
+				status: "busy",
+			}),
+			".claude/sessions/4250.json": JSON.stringify({
+				pid: 4250,
+				name: "claude-twin",
+				cwd: "/work/other",
+				status: "idle",
+			}),
+		});
+		const { toolEnv } = coreCase(home, [
+			terminal("t3a", {
+				labels: { "shepherd.session": "build-1" },
+				status: { app: "codex", state: "working" },
+				cwd: "/work/repo",
+			}),
+			terminal("t3b", { status: { app: "codex", state: "idle" } }),
+			terminal("t3c", {
+				pid: 4242,
+				labels: { "shepherd.session": "ws-1013" },
+				status: { app: "claude-code", state: "working" },
+				foreground: { argv: ["claude"], name: "2.1.334", pid: 4242 },
+			}),
+			terminal("t3d", { labels: { "shepherd.session": "label-only" } }),
+			terminal("t3e", {
+				pid: 4250,
+				labels: { "shepherd.session": "cdx-2" },
+				status: { app: "codex", state: "working" },
+				foreground: { argv: ["codex"], name: "codex", pid: 4250 },
+			}),
+		]);
+		const result = await runningSessions(
+			{ ...toolEnv, pidAlive: (pid) => pid === 4242 || pid === 4250 },
+			config(),
+		);
+		expect(
+			result.core.terminals.find(({ address }) => address === "t3e")
+				?.registryName,
+		).toBe("claude-twin");
+		const codex: Running[] = [
+			{
+				name: "build-1",
+				cwd: "/work/repo",
+				status: "working",
+				harness: "codex",
+			},
+			{
+				name: "codex t3b (unnamed)",
+				cwd: "/work/w",
+				status: "idle",
+				harness: "codex",
+			},
+			{
+				name: "cdx-2",
+				cwd: "/work/w",
+				status: "working",
+				harness: "codex",
+			},
+		];
+		expect(
+			result.sessions
+				.filter(({ harness }) => harness === "claude")
+				.map(({ name }) => name)
+				.sort(),
+		).toEqual(["claude-twin", "ws-1013"]);
+		expect(result.sessions.slice(2)).toEqual(codex);
+		expect(result.codex).toEqual({ available: true, sessions: codex });
+	});
+
+	test("names the registry entry whose pid is the terminal's program or its foreground", async () => {
+		const home = fixture({
+			".claude/sessions/4301.json": JSON.stringify({
+				pid: 4301,
+				name: "own-program",
+				cwd: "/w",
+			}),
+			".claude/sessions/4302.json": JSON.stringify({
+				pid: 4302,
+				name: "inside-shell",
+				cwd: "/w",
+			}),
+		});
+		const claude = { app: "claude-code", state: "done" };
+		const { toolEnv } = coreCase(home, [
+			terminal("t4a", {
+				pid: 4301,
+				status: claude,
+				foreground: { argv: ["claude"], name: "2.1.334", pid: 4301 },
+			}),
+			terminal("t4b", {
+				pid: 74000,
+				status: claude,
+				foreground: { argv: ["claude"], name: "2.1.334", pid: 4302 },
+			}),
+			terminal("t4c", { pid: 74001, status: claude }),
+		]);
+		const { core } = await runningSessions(
+			{ ...toolEnv, pidAlive: (pid) => pid === 4301 || pid === 4302 },
+			config(),
+		);
+		expect(
+			core.terminals.map(({ address, registryName, harness }) => ({
+				address,
+				registryName,
+				harness,
+			})),
+		).toEqual([
+			{ address: "t4a", registryName: "own-program", harness: "claude" },
+			{ address: "t4b", registryName: "inside-shell", harness: "claude" },
+			{ address: "t4c", registryName: null, harness: "claude" },
+		]);
+	});
+
+	test("reads the parent's state from the same list, and the record's other fields", async () => {
+		const home = fixture({});
+		const child = (address: string, parent: string | null) =>
+			terminal(address, {
+				parent,
+				labels: { "shepherd.session": `child-${address}` },
+				status: { app: "codex", state: "blocked", kind: "ask", msg: "ok?" },
+				turn: 3,
+				keep: false,
+				die_with_parent: parent !== null,
+			});
+		const { toolEnv } = coreCase(home, [
+			terminal("p1", { status: { app: "claude-code", state: "working" } }),
+			terminal("p2", {}),
+			terminal("p3", {
+				foreground: { argv: ["vim"], name: "vim", pid: 75000 },
+			}),
+			terminal("p4", { state: "finished", foreground: undefined }),
+			terminal("p5", { state: undefined }),
+			terminal("p6", { state: "starting" }),
+			child("c1", "p1"),
+			child("c2", "p2"),
+			child("c3", "p3"),
+			child("c4", "p4"),
+			child("c5", "gone"),
+			child("c6", null),
+			child("c7", "p5"),
+			child("c8", "p6"),
+		]);
+		const { core } = await runningSessions(toolEnv, config());
+		const children = core.terminals.filter(({ address }) =>
+			address.startsWith("c"),
+		);
+		expect(
+			children.map(({ address, parent, parentState, outlivesParent }) => [
+				address,
+				parent,
+				parentState,
+				outlivesParent,
+			]),
+		).toEqual([
+			["c1", "p1", "agent", false],
+			["c2", "p2", "shell", false],
+			["c3", "p3", "unknown", false],
+			["c4", "p4", "finished", false],
+			["c5", "gone", "absent", false],
+			["c6", null, null, true],
+			["c7", "p5", "unknown", false],
+			["c8", "p6", "unknown", false],
+		]);
+		expect(children[0]).toEqual({
+			address: "c1",
+			name: null,
+			state: "live",
+			agent: true,
+			holds: "agent",
+			harness: "codex",
+			session: "child-c1",
+			item: null,
+			workspace: null,
+			registryName: null,
+			parent: "p1",
+			parentState: "agent",
+			cwd: "/work/w",
+			status: "blocked",
+			kind: "ask",
+			msg: "ok?",
+			turn: 3,
+			keep: false,
+			outlivesParent: false,
+		});
+	});
+
+	test("an entry holds what its own record says when a later record repeats its address", async () => {
+		const home = fixture({ ".claude/sessions/.keep": "" });
+		const { toolEnv } = coreCase(home, [
+			{
+				address: "t9",
+				state: "starting",
+				pid: 42,
+				cwd: "/fixture",
+				labels: { "shepherd.session": "ws-build" },
+				status: null,
+				foreground: { name: "codex", argv: ["codex"], pid: 42 },
+			},
+			{
+				address: "t9",
+				state: "finished",
+				pid: 42,
+				cwd: "/fixture",
+				labels: {},
+				status: null,
+			},
+		]);
+		const result = await runningSessions(toolEnv, config());
+		expect(
+			result.core.terminals.map(({ address, holds, session }) => [
+				address,
+				holds,
+				session,
+			]),
+		).toEqual([["t9", "unknown", "ws-build"]]);
+		expect(result.sessions).toEqual([]);
+		const view = sessionView({
+			listed: [
+				{
+					name: "ws-build",
+					line: 3,
+					retired: false,
+					subagent: false,
+					codex: true,
+				},
+			],
+			running: result.sessions,
+			sources: { claude: result.claude, codex: result.codex },
+			workspace: { dir: "/fixture", hasChildren: false, prefix: "ws" },
+			writer: null,
+			updatedName: null,
+			silentTerminals: silentTerminals(result.core),
+		});
+		expect(view.gone).toEqual([]);
+		expect(view.unchecked.map(({ name, reason }) => [name, reason])).toEqual([
+			["ws-build", "its terminal t9 reports no status"],
+		]);
+	});
+
+	test("a failed terminal.list makes core and Codex unavailable with its reason", async () => {
+		const home = fixture({});
+		for (const [list, reason] of [
+			[
+				async () => {
+					throw new Error("scratch: no reply in time");
+				},
+				"terminal.list failed: scratch: no reply in time",
+			],
+			[
+				async () => ({
+					jsonrpc: "2.0" as const,
+					id: 1,
+					error: { code: -32601, message: "method not found" },
+				}),
+				"terminal.list failed: method not found",
+			],
+			[
+				async () => ({ jsonrpc: "2.0" as const, id: 1, result: {} }),
+				"terminal.list failed: the reply holds no terminal list",
+			],
+			[
+				async () => ({
+					jsonrpc: "2.0" as const,
+					id: 1,
+					result: {
+						terminals: [
+							terminal("t9", { status: { app: "codex", state: "idle" } }),
+							{ ...terminal("t1b"), address: 7 },
+						],
+					},
+				}),
+				"terminal.list failed: a record has no address",
+			],
+			[
+				async () => ({
+					jsonrpc: "2.0" as const,
+					id: 1,
+					result: {
+						terminals: [terminal("t9", { labels: "shepherd.session=build-1" })],
+					},
+				}),
+				"terminal.list failed: terminal t9 has labels that are not an object",
+			],
+		] as const) {
+			const { toolEnv } = coreCase(home, [], {}, list);
+			const result = await runningSessions(toolEnv, config());
+			expect(result.host.kind).toBe("core");
+			expect(result.core).toEqual({ available: false, reason, terminals: [] });
+			expect(result.codex).toEqual({ available: false, reason });
+			expect(result.herdr).toEqual({
+				available: false,
+				reason: "not inside Herdr",
+			});
+		}
+	});
+
+	test("a failed proof with core's variables makes Codex unavailable with its reason", async () => {
+		const home = fixture({});
+		const { toolEnv, requests } = coreCase(home, []);
+		const result = await runningSessions(
+			{
+				...toolEnv,
+				parentPid: async () => {
+					throw new Error("operation not permitted");
+				},
+			},
+			config(),
+		);
+		const reason = "the ancestor walk failed: operation not permitted";
+		expect(result.host).toEqual({ kind: "none", reason, mismatch: false });
+		expect(result.core).toEqual({ available: false, reason, terminals: [] });
+		expect(result.codex).toEqual({ available: false, reason });
+		expect(requests.map(({ method }) => method)).toEqual(["terminal.get"]);
+	});
+
+	test("outside core the core source says why and Codex stays with Herdr", async () => {
+		const home = fixture({});
+		const none = await runningSessions(fakeToolEnv({ home }), config());
+		expect(none.core).toEqual({
+			available: false,
+			reason: "not inside herdr-core",
+			terminals: [],
+		});
+		const tui = await runningSessions(
+			fakeToolEnv({
+				home,
+				env: { HERDR_ENV: "1", TERM_PROGRAM: "herdr" },
+				runCommand: async () => jsonCommandResult({ result: { agents: [] } }),
+			}),
+			config(),
+		);
+		expect(tui.host.kind).toBe("tui");
+		expect(tui.core).toEqual(none.core);
+		expect(tui.codex).toEqual({ available: true, sessions: [] });
+	});
+
+	test("a shell in the foreground that is not the terminal's own program reports no status", async () => {
+		const home = fixture({});
+		const { toolEnv } = coreCase(home, [
+			terminal("t6a", {
+				pid: 76000,
+				argv: ["codex"],
+				labels: { "shepherd.session": "nested-1" },
+				foreground: { argv: ["/bin/zsh"], name: "zsh", pid: 76001 },
+			}),
+			terminal("t6b", {
+				pid: 76002,
+				labels: { "shepherd.session": "login-1" },
+				foreground: { argv: ["-zsh"], name: null, pid: 76002 },
+			}),
+		]);
+		const { core } = await runningSessions(toolEnv, config());
+		expect(
+			core.terminals.map(({ address, holds }) => [address, holds]),
+		).toEqual([
+			["t6a", "unknown"],
+			["t6b", "shell"],
+		]);
+	});
+
+	test("silentTerminals names each session whose first such terminal reports no status", async () => {
+		const home = fixture({});
+		const label = (name: string) => ({ "shepherd.session": name });
+		const { toolEnv } = coreCase(home, [
+			terminal("t7a", {
+				labels: label("quiet-1"),
+				foreground: { argv: ["codex"], name: "codex", pid: 77000 },
+			}),
+			terminal("t7b", {
+				labels: label("quiet-1"),
+				foreground: { argv: ["codex"], name: "codex", pid: 77001 },
+			}),
+			terminal("t7c", { labels: label("kept-1") }),
+			terminal("t7d", {
+				state: "finished",
+				labels: label("ended-1"),
+				foreground: undefined,
+			}),
+			terminal("t7e", {
+				labels: label("working-1"),
+				status: { app: "codex", state: "working" },
+			}),
+			terminal("t7f", { state: undefined, labels: label("stateless-1") }),
+			terminal("t7g", { state: "starting", labels: label("starting-1") }),
+		]);
+		const { core } = await runningSessions(toolEnv, config());
+		expect([...silentTerminals(core)]).toEqual([
+			["quiet-1", "t7a"],
+			["stateless-1", "t7f"],
+			["starting-1", "t7g"],
 		]);
 	});
 });

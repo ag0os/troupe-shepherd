@@ -507,10 +507,16 @@ describe("runTool output", () => {
 			mode: "status",
 			workspaces: expect.any(Array),
 			unattributed: expect.any(Array),
+			host: "none",
 			sources: {
 				claude: expect.any(Object),
 				herdr: expect.any(Object),
 				codex: expect.any(Object),
+				core: {
+					available: false,
+					reason: "not inside herdr-core",
+					terminals: [],
+				},
 			},
 		});
 	});

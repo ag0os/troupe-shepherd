@@ -131,4 +131,50 @@ describe("sessionView", () => {
 		expect(result.gone).toEqual([]);
 		expect(result.drift).toEqual([]);
 	});
+
+	test("a listed name whose terminal reports no status is unchecked, never gone", () => {
+		const silentTerminals = new Map([
+			["forge-build-1", "t9"],
+			["cdx-1", "t1b"],
+		]);
+		const result = view({
+			listed: [listed("forge-build-1"), listed("cdx-1", { codex: true })],
+			sources: {
+				claude: { available: true },
+				codex: { available: true },
+			},
+			silentTerminals,
+		});
+		expect(result.gone).toEqual([]);
+		expect(result.ok).toEqual([]);
+		expect(result.drift).toEqual([]);
+		expect(result.unchecked.map(({ name, reason }) => [name, reason])).toEqual([
+			["forge-build-1", "its terminal t9 reports no status"],
+			["cdx-1", "its terminal t1b reports no status"],
+		]);
+	});
+
+	test("a Claude session the registry shows live stays live whatever its terminal reports", () => {
+		const result = view({
+			listed: [listed("forge-build-1")],
+			running: [running("forge-build-1")],
+			silentTerminals: new Map([["forge-build-1", "t9"]]),
+		});
+		expect(result.ok).toEqual(["forge-build-1"]);
+		expect(result.unchecked).toEqual([]);
+	});
+
+	test("an unavailable source keeps its own reason over the terminal's", () => {
+		const result = view({
+			listed: [listed("cdx-1", { codex: true })],
+			sources: {
+				claude: { available: true },
+				codex: { available: false, reason: "not inside Herdr" },
+			},
+			silentTerminals: new Map([["cdx-1", "t1b"]]),
+		});
+		expect(result.unchecked.map(({ reason }) => reason)).toEqual([
+			"not inside Herdr",
+		]);
+	});
 });

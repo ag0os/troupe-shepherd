@@ -18,6 +18,7 @@ import {
 	splitConfigProblems,
 } from "./config";
 import { dayOf, localDate, localTimestamp } from "./dates";
+import { detectHost, type Host } from "./host";
 import {
 	type CurrentItem,
 	type CurrentItems,
@@ -38,13 +39,20 @@ import { sessionPrefixFor } from "./session-name";
 import { sessionView } from "./session-view";
 import {
 	type CodexIndex,
+	type CoreResult,
+	type CoreTerminal,
 	claudeRegistry,
 	codexAgents,
 	codexIndex,
+	codexThroughCore,
+	coreCodex,
+	coreInventory,
+	coreOutside,
 	type HerdrResult,
 	herdrSessions,
 	namedSessions,
 	type RegistryResult,
+	silentTerminals,
 	type ToolEnv,
 } from "./sessions";
 import {
@@ -461,27 +469,35 @@ function workspaceConfig(toolEnv: ToolEnv, target: Workspace): WorkspaceConfig {
 type ListedEntry = ListedSession & { text: string };
 
 type SessionSources = {
+	host: Host;
 	claude: RegistryResult;
 	herdr: HerdrResult;
+	core: CoreResult;
 	codex: CodexIndex | null;
 };
 
 /**
- * Each session source read once, the Codex indexes only when Herdr lists a
- * Codex agent; a caller filters one reading per workspace.
+ * Each session source read once for the detected host: Herdr only on the
+ * TUI, core's inventory only on herdr-core, the Codex indexes only when Herdr
+ * lists a Codex agent. A caller filters one reading per workspace.
  */
 async function readSessionSources(
 	toolEnv: ToolEnv,
 	config: Config,
 ): Promise<SessionSources> {
+	const host = await detectHost(toolEnv);
 	const claude = claudeRegistry(toolEnv);
-	const herdr = await herdrSessions(toolEnv);
+	const herdr = await herdrSessions(toolEnv, undefined, host);
+	const core =
+		host.kind === "core"
+			? await coreInventory(toolEnv, host, claude)
+			: coreOutside(host);
 	const codex =
 		herdr.available &&
 		(herdr.agents ?? []).some(({ agent }) => agent === "codex")
 			? codexIndex(toolEnv, config)
 			: null;
-	return { claude, herdr, codex };
+	return { host, claude, herdr, core, codex };
 }
 
 function stringOrNull(value: unknown): string | null {
@@ -555,7 +571,7 @@ function sessionsFrom(
 	const prefixMatch = (name: string | null) =>
 		prefix === null ? null : name?.startsWith(`${prefix}-`) === true;
 
-	const { claude, herdr, codex } = sources;
+	const { host, claude, herdr, core, codex } = sources;
 	const byPid = claude.available
 		? [...claude.sessions].sort((left, right) => left.pid - right.pid)
 		: [];
@@ -609,6 +625,22 @@ function sessionsFrom(
 			})
 		: [];
 
+	const terminals = core.terminals.flatMap((terminal) => {
+		const shown =
+			terminal.workspace !== null
+				? terminal.workspace === target.dir
+				: owned(terminal.cwd) || listedAs(terminal.session) !== null;
+		return shown
+			? [
+					{
+						...terminal,
+						listed: listedAs(terminal.session),
+						prefixMatch: prefixMatch(terminal.session),
+					},
+				]
+			: [];
+	});
+
 	if (!claude.available) {
 		problems.push(
 			problem(
@@ -618,12 +650,22 @@ function sessionsFrom(
 			),
 		);
 	}
-	if (!herdr.available) {
+	const throughCore = codexThroughCore(host);
+	if (!herdr.available && !throughCore) {
 		problems.push(
 			problem(
 				"source-unavailable",
 				"herdr agent list",
 				`Herdr unavailable: ${herdr.reason}`,
+			),
+		);
+	}
+	if (!core.available && host.kind !== "tui") {
+		problems.push(
+			problem(
+				"source-unavailable",
+				"terminal.list",
+				`herdr-core unavailable: ${core.reason}`,
 			),
 		);
 	}
@@ -659,7 +701,9 @@ function sessionsFrom(
 		hasChildren,
 	);
 	const claudeRunning = namedSessions(claude);
-	const codexRunning = codexAgents(herdr, codex?.names ?? new Map());
+	const codexRunning = throughCore
+		? coreCodex(core)
+		: codexAgents(herdr, codex?.names ?? new Map());
 	const { read } = checkpointRecord(target.state);
 	const drift =
 		prefix === null
@@ -675,6 +719,7 @@ function sessionsFrom(
 					writer:
 						read.status === "ok" ? (read.checkpoint.session ?? null) : null,
 					updatedName: updatedName(currentText),
+					silentTerminals: silentTerminals(core),
 				}).drift;
 
 	const marks = (name: string | null) => {
@@ -706,12 +751,20 @@ function sessionsFrom(
 			(agent) =>
 				`herdr ${agent.agent ?? "?"} ${agent.name ?? "(unnamed)"} ${agent.status ?? "?"} ${agent.cwd}  ${marks(agent.name)}`,
 		),
+		...terminals.map((terminal) => inventoryLine(terminal, marks)),
 		claude.available
 			? `claude registry: ${plural(registry.length, "session")}`
 			: `claude registry: unavailable (${claude.reason})`,
 		herdr.available
 			? `herdr: ${plural(agents.length, "agent")}`
 			: `herdr: unavailable (${herdr.reason})`,
+		...(host.kind === "tui"
+			? []
+			: [
+					core.available
+						? `core: ${plural(terminals.length, "terminal")} (${core.others} other${core.others === 1 ? "" : "s"} not in the inventory)`
+						: `core: unavailable (${core.reason})`,
+				]),
 		codex
 			? `codex names: ${plural(codex.homes.length, "index", "indexes")} read${codex.failures.length > 0 ? `, ${codex.failures.length} failed` : ""}`
 			: "codex names: not consulted",
@@ -724,6 +777,7 @@ function sessionsFrom(
 			caller,
 			drift,
 			listed,
+			host: host.kind,
 			claude: {
 				available: claude.available,
 				reason: claude.available ? null : claude.reason,
@@ -734,6 +788,9 @@ function sessionsFrom(
 				reason: herdr.available ? null : herdr.reason,
 				agents,
 			},
+			core: core.available
+				? { ...core, terminals }
+				: { available: false, reason: core.reason, terminals: [] },
 			codexNames: {
 				consulted: codex !== null,
 				homes: codex?.homes ?? [],
@@ -743,6 +800,40 @@ function sessionsFrom(
 		problems,
 		text,
 	};
+}
+
+const PARENT_MARKS: Record<string, string> = {
+	shell: "holds a shell",
+	unknown: "reports no status",
+	finished: "has finished",
+	absent: "is absent",
+};
+
+/**
+ * One inventory entry: `core <harness> <session> <address> <status> <cwd>`,
+ * `-` for no harness and what the terminal holds for no status, then the
+ * listing marks, the item, the registry name and the parent's state.
+ */
+function inventoryLine(
+	terminal: CoreTerminal,
+	marks: (name: string | null) => string,
+): string {
+	const status =
+		terminal.holds === "agent" ? (terminal.status ?? "?") : terminal.holds;
+	const parentMark =
+		terminal.parent !== null && terminal.parentState !== null
+			? PARENT_MARKS[terminal.parentState]
+			: undefined;
+	return [
+		`core ${terminal.harness ?? "-"} ${terminal.session ?? "(unnamed)"} ${terminal.address} ${status} ${terminal.cwd ?? "?"}  ${marks(terminal.session)}`,
+		...(terminal.item === null ? [] : [`item=${terminal.item}`]),
+		...(terminal.registryName === null
+			? []
+			: [`registry=${terminal.registryName}`]),
+		...(parentMark === undefined
+			? []
+			: [`(parent ${terminal.parent} ${parentMark})`]),
+	].join(" ");
 }
 
 function collectSessions(context: QueryContext): Collected {

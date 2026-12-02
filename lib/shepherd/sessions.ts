@@ -2,7 +2,9 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import type { CommandRequest, CommandResult } from "troupe";
 import type { Config } from "./config";
-import type { CoreReply } from "./core-socket";
+import { type CoreReply, coreRequest } from "./core-socket";
+import { detectHost, type EnvHost, type Host, hostFromEnv } from "./host";
+import { ITEM_LABEL, SESSION_LABEL, WORKSPACE_LABEL } from "./labels";
 
 export type Running = {
 	name: string;
@@ -43,7 +45,57 @@ export type RunningSessionsResult = {
 	claude: AdapterResult;
 	herdr: AdapterResult;
 	codex: AdapterResult;
+	core: CoreResult;
+	/** The host the sources were read for: it says which host Codex came through. */
+	host: Host;
 };
+
+/** What a terminal holds: an agent's status record, or, without one, what core shows. */
+export type Holds = "agent" | "shell" | "unknown" | "finished";
+
+/** One terminal of core's inventory. */
+export type CoreTerminal = {
+	address: string;
+	/** The terminal's own name, not the session's. */
+	name: string | null;
+	state: string;
+	/** Whether the record has a status record. */
+	agent: boolean;
+	holds: Holds;
+	/** From the status record's `app` only, never from a label. */
+	harness: Running["harness"] | null;
+	session: string | null;
+	item: string | null;
+	workspace: string | null;
+	/** The Claude registry entry whose pid is the record's `pid` or `foreground.pid`. */
+	registryName: string | null;
+	parent: string | null;
+	/** What the parent terminal holds, `absent` when core lists none by that address. */
+	parentState: Holds | "absent" | null;
+	cwd: string | null;
+	status: string | null;
+	kind: string | null;
+	msg: string | null;
+	turn: unknown;
+	keep: boolean | null;
+	outlivesParent: boolean | null;
+};
+
+/**
+ * Core's inventory: every live terminal whose status `app` is `claude-code`
+ * or `codex`, and every terminal, live or finished, labelled with a session.
+ * `others` counts the terminals core holds beyond it.
+ */
+export type CoreResult =
+	| {
+			available: true;
+			reason: null;
+			terminals: CoreTerminal[];
+			others: number;
+	  }
+	| { available: false; reason: string; terminals: [] };
+
+export const NOT_CORE = "not inside herdr-core";
 
 type HerdrAgent = {
 	agent?: string;
@@ -208,12 +260,16 @@ function asRunning(agent: HerdrAgent): Running | undefined {
 	};
 }
 
-/** Herdr's agent list, available only from inside a Herdr environment. */
+/**
+ * Herdr's agent list, available only when the host is the Herdr TUI; with no
+ * host given, the one the variables name. Elsewhere it runs no command.
+ */
 export async function herdrSessions(
 	toolEnv: ToolEnv,
 	timeoutMs = 10_000,
+	host: Host | EnvHost = hostFromEnv(toolEnv.env),
 ): Promise<HerdrResult> {
-	if (toolEnv.env.HERDR_ENV !== "1") {
+	if (host.kind !== "tui") {
 		return { available: false, reason: "not inside Herdr" };
 	}
 
@@ -399,14 +455,244 @@ function codexSessions(
 	return codexAgents(herdr, codexThreadNames(toolEnv, config));
 }
 
-/** Collect running sessions and the availability of all three sources. */
+const SHELLS = new Set([
+	"sh",
+	"bash",
+	"zsh",
+	"fish",
+	"dash",
+	"ksh",
+	"mksh",
+	"tcsh",
+	"csh",
+	"nu",
+]);
+
+function isObject(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function stringOr(value: unknown): string | null {
+	return typeof value === "string" ? value : null;
+}
+
+function label(record: Record<string, unknown>, key: string): string | null {
+	const labels = record.labels;
+	if (!isObject(labels)) return null;
+	const value = labels[key];
+	return typeof value === "string" && value !== "" ? value : null;
+}
+
+/** The program a terminal's foreground runs, by its title, else its argv[0]. */
+function foregroundProgram(foreground: Record<string, unknown>): string | null {
+	const argv = Array.isArray(foreground.argv) ? foreground.argv : [];
+	const title = stringOr(foreground.name) ?? stringOr(argv[0]);
+	if (title === null) return null;
+	return title.replace(/^-/, "").split("/").pop() ?? null;
+}
+
+/**
+ * `finished` only for a finished state; a state that is neither live nor
+ * finished, absent included, is `unknown`.
+ */
+function holdsOf(record: Record<string, unknown>): Holds {
+	if (record.state === "finished") return "finished";
+	if (record.state !== "live") return "unknown";
+	if (isObject(record.status)) return "agent";
+	const foreground = record.foreground;
+	if (
+		isObject(foreground) &&
+		typeof record.pid === "number" &&
+		foreground.pid === record.pid
+	) {
+		const program = foregroundProgram(foreground);
+		if (program !== null && SHELLS.has(program)) return "shell";
+	}
+	return "unknown";
+}
+
+function harnessOf(record: Record<string, unknown>): Running["harness"] | null {
+	const status = record.status;
+	if (!isObject(status)) return null;
+	if (status.app === "claude-code") return "claude";
+	if (status.app === "codex") return "codex";
+	return null;
+}
+
+/** Why a listed record cannot be read, or null when it can. */
+function malformed(record: unknown): string | null {
+	if (!isObject(record) || typeof record.address !== "string")
+		return "a record has no address";
+	if (record.labels !== undefined && !isObject(record.labels))
+		return `terminal ${record.address} has labels that are not an object`;
+	return null;
+}
+
+function failed(reason: string): CoreResult {
+	return { available: false, reason, terminals: [] };
+}
+
+/**
+ * Core's inventory, read with one `terminal.list` request (`all: true`, so
+ * finished terminals are in it) to the socket that proved the host. Runs no
+ * command. The registry annotates entries with `registryName` and decides
+ * nothing.
+ */
+export async function coreInventory(
+	toolEnv: ToolEnv,
+	host: Extract<Host, { kind: "core" }>,
+	registry: RegistryResult = claudeRegistry(toolEnv),
+): Promise<CoreResult> {
+	const request = toolEnv.coreRequest ?? coreRequest;
+	let reply: CoreReply;
+	try {
+		reply = await request(host.socket, "terminal.list", { all: true });
+	} catch (error) {
+		return failed(`terminal.list failed: ${reason(error)}`);
+	}
+	if (!("result" in reply)) {
+		const message = isObject(reply.error)
+			? stringOr(reply.error.message)
+			: null;
+		return failed(
+			`terminal.list failed: ${message ?? "core answered an error"}`,
+		);
+	}
+	const list = isObject(reply.result) ? reply.result.terminals : undefined;
+	if (!Array.isArray(list)) {
+		return failed("terminal.list failed: the reply holds no terminal list");
+	}
+	for (const record of list) {
+		const problem = malformed(record);
+		if (problem) return failed(`terminal.list failed: ${problem}`);
+	}
+	const records = list as Record<string, unknown>[];
+	// For parents only: an entry's own `holds` comes from its own record.
+	const holds = new Map(
+		records.map((record) => [record.address as string, holdsOf(record)]),
+	);
+	const byPid = new Map<number, string>();
+	if (registry.available) {
+		for (const { pid, name } of registry.sessions) {
+			if (name !== null) byPid.set(pid, name);
+		}
+	}
+	const terminals = records.flatMap((record): CoreTerminal[] => {
+		const harness = harnessOf(record);
+		const session = label(record, SESSION_LABEL);
+		const live = record.state === "live";
+		if (!(live && harness !== null) && session === null) return [];
+		const status = isObject(record.status) ? record.status : null;
+		const foreground = isObject(record.foreground) ? record.foreground : null;
+		const parent = stringOr(record.parent);
+		const pids = [record.pid, foreground?.pid].filter(
+			(pid): pid is number => typeof pid === "number",
+		);
+		return [
+			{
+				address: record.address as string,
+				name: stringOr(record.name),
+				state: stringOr(record.state) ?? "?",
+				agent: status !== null,
+				holds: holdsOf(record),
+				harness,
+				session,
+				item: label(record, ITEM_LABEL),
+				workspace: label(record, WORKSPACE_LABEL),
+				registryName:
+					pids.map((pid) => byPid.get(pid)).find((name) => name) ?? null,
+				parent,
+				parentState: parent === null ? null : (holds.get(parent) ?? "absent"),
+				cwd: stringOr(record.cwd),
+				status: stringOr(status?.state),
+				kind: stringOr(status?.kind),
+				msg: stringOr(status?.msg),
+				turn: record.turn ?? null,
+				keep: typeof record.keep === "boolean" ? record.keep : null,
+				outlivesParent:
+					typeof record.die_with_parent === "boolean"
+						? !record.die_with_parent
+						: null,
+			},
+		];
+	});
+	return {
+		available: true,
+		reason: null,
+		terminals,
+		others: records.length - terminals.length,
+	};
+}
+
+/**
+ * Core's live Codex terminals as running sessions, named by their session
+ * label. A label alone never makes one, and no Claude terminal does: the
+ * registry already has Claude.
+ */
+export function coreCodex(core: CoreResult): AdapterResult {
+	if (!core.available) return { available: false, reason: core.reason };
+	return {
+		available: true,
+		sessions: core.terminals
+			.filter(
+				({ state, holds, harness }) =>
+					state === "live" && holds === "agent" && harness === "codex",
+			)
+			.map((terminal) => ({
+				name: terminal.session ?? `codex ${terminal.address} (unnamed)`,
+				cwd: terminal.cwd ?? "",
+				status: terminal.status ?? "?",
+				harness: "codex",
+			})),
+	};
+}
+
+/**
+ * Session names whose terminal shows neither an agent nor a confirmed end, by
+ * session label: what reports no status may still run a harness.
+ */
+export function silentTerminals(core: CoreResult): Map<string, string> {
+	const names = new Map<string, string>();
+	for (const { session, holds, address } of core.terminals) {
+		if (session !== null && holds === "unknown" && !names.has(session))
+			names.set(session, address);
+	}
+	return names;
+}
+
+/** Core's availability for a host that is not core, or a failed proof. */
+export function coreOutside(host: Host): CoreResult {
+	return failed(host.kind === "none" && host.reason ? host.reason : NOT_CORE);
+}
+
+/** Whether Codex is read through herdr-core: on core, and after a failed proof. */
+export function codexThroughCore(host: Host): boolean {
+	return host.kind === "core" || (host.kind === "none" && host.reason !== null);
+}
+
+/**
+ * Collect running sessions and the availability of every source, for the
+ * given host or the one detected. Claude comes from the registry on every
+ * host. Codex comes from Herdr on the TUI and from core's inventory on core;
+ * after a failed proof it is unavailable with core's reason. Herdr is read
+ * only on the TUI.
+ */
 export async function runningSessions(
 	toolEnv: ToolEnv,
 	config: Config,
+	given?: Host,
 ): Promise<RunningSessionsResult> {
-	const claude = claudeSessions(toolEnv);
-	const herdr = await herdrSessions(toolEnv);
-	const codex = codexSessions(toolEnv, config, herdr);
+	const host = given ?? (await detectHost(toolEnv));
+	const registry = claudeRegistry(toolEnv);
+	const claude = namedSessions(registry);
+	const herdr = await herdrSessions(toolEnv, undefined, host);
+	const core =
+		host.kind === "core"
+			? await coreInventory(toolEnv, host, registry)
+			: coreOutside(host);
+	const codex = codexThroughCore(host)
+		? coreCodex(core)
+		: codexSessions(toolEnv, config, herdr);
 	return {
 		sessions: [
 			...(claude.available ? claude.sessions : []),
@@ -415,5 +701,7 @@ export async function runningSessions(
 		claude,
 		herdr,
 		codex,
+		core,
+		host,
 	};
 }
