@@ -167,7 +167,7 @@ Shepherd maintains `.shepherd/` in the launch directory:
   integrations/      # workspace local capability modules
 ```
 
-Core names the memory frontmatter keys and the four types; the full format is in the `memory` guide (`shepherd tool guide memory`).
+The memory frontmatter keys and the four types are in the `memory` guide (`shepherd tool guide memory`), which core has a session read before it writes a memory.
 
 Context is tiered (see core, "Context tiers"): the prompt and what `shepherd tool start` prints at session start (what is due, `CURRENT.md`, `pending.md`, the journal since the last checkpoint, `MEMORY.md`, `docs/INDEX.md` and the check findings) are always read; without the command, a session reads `CURRENT.md`, `MEMORY.md`, `docs/INDEX.md` and the journal's last two days. Everything else is reached through those indexes when needed, and history moves to `archive/`.
 

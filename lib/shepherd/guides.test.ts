@@ -208,8 +208,8 @@ describe("charter boundary text", () => {
 		);
 	});
 
-	test("core contains exactly 4,108 words", () => {
-		expect(words(readFileSync(join(prompts, "core.md"), "utf8"))).toBe(4108);
+	test("core contains exactly 4,031 words", () => {
+		expect(words(readFileSync(join(prompts, "core.md"), "utf8"))).toBe(4031);
 	});
 
 	test("software references exactly its five declared named slots", () => {
@@ -398,12 +398,18 @@ test("core keeps one pointer for each trimmed passage", () => {
 	for (const line of [
 		"Your persistent state lives in `.shepherd/` inside the launch directory. It is yours to create and maintain; `shepherd tool guide charter` shows its layout.",
 		"- **Promotion to base**: when a way of working proves itself here and would serve other workspaces, say so. If the user agrees, draft the generalized text for the Troupe base as `shepherd tool guide charter` says.",
+		"One fact per file in `memories/`, each with one index line in `MEMORY.md`. `shepherd tool guide memory` shows the shape and what each type holds; read it before you write one. Delete memories that turn out to be wrong.",
+		"An item with more to it than its line is one directory, `work/todo|in-progress|done/<slug>/`, holding `STATUS.md` plus the artifacts the work produced; advancing a state is a move. Keep artifacts here, not scattered in the directories the work touches. `STATUS.md` answers on its own, in the shape of `docs/STATUS-template.md` (`shepherd tool init` restores a missing one); its `## State` holds current truth only, and superseded detail moves to the journal.",
+		"- **Name sessions; track them by name.** Name every session you start through the host's own naming mechanism, and record it under Live sessions by session name, harness and model, never by terminal location. Read the name back after setting it; some hosts ignore the argument. A session told it is a fork keeps the original's header: name yourself in the host and record that name. In anything the user reads, use the session name; terminal locations belong only in commands. If a delegate has no visible name, name it first. Never put `shepherd` in a session name: peers looking for their own Shepherd message it by mistake.",
 	])
 		expect(lines).toContain(line);
 	expect(lines).not.toContain("Layout:");
 	for (const fragment of [
 		"checkpoint.json    # last certified state",
 		"Ask for the base checkout location once",
+		"state: todo | in-progress | done",
+		"with frontmatter `name`, `description` and `type`",
+		"Your own name is on the header's Session name line",
 	])
 		expect(core).not.toContain(fragment);
 });
