@@ -208,8 +208,8 @@ describe("charter boundary text", () => {
 		);
 	});
 
-	test("core contains exactly 4,242 words", () => {
-		expect(words(readFileSync(join(prompts, "core.md"), "utf8"))).toBe(4242);
+	test("core contains exactly 4,108 words", () => {
+		expect(words(readFileSync(join(prompts, "core.md"), "utf8"))).toBe(4108);
 	});
 
 	test("software references exactly its five declared named slots", () => {
@@ -389,6 +389,59 @@ test("core's grant rider, Self evolution and SCHEDULED shape lines are whole lin
 		"- **SCHEDULED** <one line>; due: YYYY-MM-DD",
 	])
 		expect(lines).toContain(line);
+});
+
+// Each passage trimmed from core leaves one pointer line, and the text it pointed to is gone from core.
+test("core keeps one pointer for each trimmed passage", () => {
+	const core = readFileSync(join(prompts, "core.md"), "utf8");
+	const lines = core.split("\n");
+	for (const line of [
+		"Your persistent state lives in `.shepherd/` inside the launch directory. It is yours to create and maintain; `shepherd tool guide charter` shows its layout.",
+		"- **Promotion to base**: when a way of working proves itself here and would serve other workspaces, say so. If the user agrees, draft the generalized text for the Troupe base as `shepherd tool guide charter` says.",
+	])
+		expect(lines).toContain(line);
+	expect(lines).not.toContain("Layout:");
+	for (const fragment of [
+		"checkpoint.json    # last certified state",
+		"Ask for the base checkout location once",
+	])
+		expect(core).not.toContain(fragment);
+});
+
+// The layout and the promotion steps moved from core land here word for word.
+test("the charter guide holds the layout and the promotion steps whole, just before Grants", () => {
+	const charter = GUIDES.find(({ name }) => name === "charter")?.text ?? "";
+	const start = charter.indexOf("\n## Workspace layout\n") + 1;
+	expect(start).toBeGreaterThan(0);
+	expect(charter.slice(start, charter.indexOf("\n## Grants\n") + 1)).toBe(
+		[
+			"## Workspace layout",
+			"",
+			"Layout:",
+			"",
+			"```",
+			".shepherd/",
+			"  charter.md         # what this workspace is and the agreed way of working",
+			"  CURRENT.md         # index of the work and handoff to the next session",
+			"  pending.md         # warnings awaiting destinations",
+			"  work/              # one dir per item under todo/ in-progress/ done/",
+			"  MEMORY.md          # index: one line per memory, no content",
+			"  memories/          # one fact per file",
+			"  journal.md         # append only session log, current month",
+			"  checkpoint.json    # last certified state",
+			"  checkpoints/       # certified CURRENT copies",
+			"  docs/              # living documentation you write for yourself, indexed in INDEX.md",
+			"  archive/           # closed work and past journal months, indexed in INDEX.md",
+			"  integrations/      # workspace local capability modules (*.md)",
+			"```",
+			"",
+			"## Promotion to base",
+			"",
+			"If the user agrees, draft the generalized text for the Troupe base (core or a module under `system-prompts/shepherd/`). Ask for the base checkout location once and keep it as a `reference` memory. Promoted text must stay free of workspace specifics, and a module must say when it applies or be gated by the launcher.",
+			"",
+			"",
+		].join("\n"),
+	);
 });
 
 // Core points to the STATUS template and the memory guide for what it no longer shows.
