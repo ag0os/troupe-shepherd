@@ -2,8 +2,16 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "./config";
 import { recordFreshness } from "./freshness";
+import type { Host } from "./host";
 import { statusItems } from "./query-items";
-import type { AdapterResult, Running, RunningSessionsResult } from "./sessions";
+import { isSilentReason } from "./session-view";
+import {
+	type AdapterResult,
+	type CoreResult,
+	codexThroughCore,
+	type Running,
+	type RunningSessionsResult,
+} from "./sessions";
 import { type LiveReport, liveReports } from "./status";
 import { noNext, STATUS_WORDS, type StatusItem } from "./status-parse";
 import type { Workspace, WorkspaceTree } from "./tree";
@@ -22,11 +30,14 @@ export type StatusSources = {
 	claude: AdapterResult;
 	herdr: AdapterResult;
 	codex: AdapterResult;
+	core: CoreResult;
 };
 
 export type StatusReport = {
 	workspaces: StatusWorkspaceReport[];
 	unattributed: Running[];
+	/** The host the sources were read for; the JSON gives its kind. */
+	host: Host;
 	sources: StatusSources;
 };
 
@@ -78,10 +89,12 @@ export function statusReport(
 			};
 		}),
 		unattributed: reports.unattributed,
+		host: running.host,
 		sources: {
 			claude: sourceResult(running.claude),
 			herdr: sourceResult(running.herdr),
 			codex: sourceResult(running.codex),
+			core: running.core,
 		},
 	};
 }
@@ -94,7 +107,25 @@ function homePath(path: string, home: string): string {
 			: path;
 }
 
-function liveLines(live: StatusLiveReport, home: string): string[] {
+const ENDED: Partial<Record<string, string>> = {
+	finished: "has finished",
+	shell: "holds a shell",
+};
+
+/** For a gone session, the terminal still labelled with it that shows its end. */
+function endedTerminal(core: CoreResult, name: string): string {
+	for (const { session, holds, address } of core.terminals) {
+		const ended = ENDED[holds];
+		if (session === name && ended) return `; its terminal ${address} ${ended}`;
+	}
+	return "";
+}
+
+function liveLines(
+	live: StatusLiveReport,
+	home: string,
+	core: CoreResult,
+): string[] {
 	const lines: string[] = [];
 	if (live.ok.length) lines.push(`  live      ${live.ok.join(", ")}`);
 	if (!live.shepherd.length) {
@@ -112,7 +143,7 @@ function liveLines(live: StatusLiveReport, home: string): string[] {
 	}
 	for (const session of live.gone) {
 		lines.push(
-			`  GONE      ${session.name} is listed (CURRENT.md:${session.line}) but not running`,
+			`  GONE      ${session.name} is listed (CURRENT.md:${session.line}) but not running${endedTerminal(core, session.name)}`,
 		);
 	}
 	for (const drift of live.drift) lines.push(`  DRIFT     ${drift.message}`);
@@ -126,9 +157,16 @@ function liveLines(live: StatusLiveReport, home: string): string[] {
 			`  UNLISTED  ${session.name} is running (${session.status}, ${homePath(session.cwd, home)}) but no CURRENT lists it`,
 		);
 	}
-	if (live.unchecked.length) {
+	const silent = live.unchecked.filter(({ reason }) => isSilentReason(reason));
+	for (const session of silent) {
+		lines.push(`  unchecked ${session.name} (${session.reason})`);
+	}
+	const unchecked = live.unchecked.filter(
+		(session) => !silent.includes(session),
+	);
+	if (unchecked.length) {
 		lines.push(
-			`  unchecked ${live.unchecked.map((session) => session.name).join(", ")} (subagent, or unavailable session adapter: can't be checked)`,
+			`  unchecked ${unchecked.map((session) => session.name).join(", ")} (subagent, or unavailable session adapter: can't be checked)`,
 		);
 	}
 	if (live.record) {
@@ -146,9 +184,12 @@ function sourceDescription(report: StatusReport): string {
 		source.available ? undefined : source.reason;
 	const claude = unavailable(report.sources.claude);
 	const codex = unavailable(report.sources.codex);
+	const through = codexThroughCore(report.host)
+		? "Codex through herdr-core"
+		: "Codex through Herdr";
 	return [
 		claude ? `Claude registry: unchecked (${claude})` : "Claude registry",
-		codex ? `Codex through Herdr: unchecked (${codex})` : "Codex through Herdr",
+		codex ? `${through}: unchecked (${codex})` : through,
 		"subagents unchecked",
 	].join("; ");
 }
@@ -187,7 +228,7 @@ export function renderStatus(
 		) {
 			lines.push("  (no NEXT is set)");
 		}
-		lines.push(...liveLines(workspace.live, home));
+		lines.push(...liveLines(workspace.live, home, report.sources.core));
 	}
 	if (includeUnattributed && report.unattributed.length) {
 		lines.push("", "Running sessions no workspace lists or contains:");
@@ -232,11 +273,13 @@ export function renderStatus(
 export function statusJson(report: StatusReport): {
 	workspaces: StatusWorkspaceReport[];
 	unattributed: Running[];
+	host: Host["kind"];
 	sources: StatusSources;
 } {
 	return {
 		workspaces: report.workspaces,
 		unattributed: report.unattributed,
+		host: report.host.kind,
 		sources: report.sources,
 	};
 }

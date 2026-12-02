@@ -5,7 +5,11 @@ import type { Config } from "./config";
 import { updatedName } from "./query-items";
 import { sessionPrefixFor } from "./session-name";
 import { type Drift, sessionView } from "./session-view";
-import type { Running, RunningSessionsResult } from "./sessions";
+import {
+	type Running,
+	type RunningSessionsResult,
+	silentTerminals,
+} from "./sessions";
 import {
 	type ListedSession,
 	listedSessions,
@@ -138,6 +142,7 @@ export function liveReports(
 		}
 		return best?.workspace;
 	};
+	const silent = silentTerminals(running.core);
 	const byWorkspace = new Map<string, LiveReport>();
 	for (const workspace of workspaces) {
 		const text = texts.get(workspace.name) ?? "";
@@ -162,6 +167,7 @@ export function liveReports(
 					listedNames,
 					owner: (cwd) => owner(cwd) === workspace,
 				},
+				silentTerminals: silent,
 			});
 		byWorkspace.set(workspace.name, {
 			shepherd: running.sessions.filter((session) =>

@@ -1,6 +1,13 @@
 import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
-import type { AdapterResult, Running, RunningSessionsResult } from "./sessions";
+import type { Host } from "./host";
+import type {
+	AdapterResult,
+	CoreResult,
+	CoreTerminal,
+	Running,
+	RunningSessionsResult,
+} from "./sessions";
 import { renderStatus, statusJson, statusReport } from "./status-render";
 import { makeTree } from "./test-support";
 import { discoverTree } from "./tree";
@@ -133,10 +140,16 @@ test("returns the status JSON shape", () => {
 			},
 		],
 		unattributed: [],
+		host: "none",
 		sources: {
 			claude: unavailable,
 			herdr: unavailable,
 			codex: unavailable,
+			core: {
+				available: false,
+				reason: "not inside herdr-core",
+				terminals: [],
+			},
 		},
 	});
 });
@@ -181,4 +194,191 @@ test("aligns record freshness labels without changing the stored value", () => {
 		expect(renderStatus(base, home)).toContain(`\n${line}\n`);
 		expect(live.record).toBe(record);
 	}
+});
+
+const CORE: Host = {
+	kind: "core",
+	terminal: "t1k",
+	socket: "/scratch/core/hc.sock",
+	mismatch: false,
+};
+
+/** An inventory entry as coreInventory gives it, with made up values. */
+function entry(
+	address: string,
+	holds: CoreTerminal["holds"],
+	session: string | null,
+	fields: Partial<CoreTerminal> = {},
+): CoreTerminal {
+	return {
+		address,
+		name: null,
+		state: holds === "finished" ? "finished" : "live",
+		agent: holds === "agent",
+		holds,
+		harness: holds === "agent" ? "codex" : null,
+		session,
+		item: null,
+		workspace: null,
+		registryName: null,
+		parent: null,
+		parentState: null,
+		cwd: "/elsewhere",
+		status: holds === "agent" ? "working" : null,
+		kind: null,
+		msg: null,
+		turn: 0,
+		keep: false,
+		outlivesParent: false,
+		...fields,
+	};
+}
+
+/** The status text of one workspace whose CURRENT lists `listed`, read on `host`. */
+function statusOn(
+	host: Host,
+	listed: string[],
+	sources: { core: CoreResult; codex: AdapterResult; sessions?: Running[] },
+) {
+	const fixture = makeTree({
+		"home/root/.shepherd/CURRENT.md": `Updated: today\n## Items\n- **NEXT**: ship it\n## Live sessions\n${listed.map((line) => `- ${line}`).join("\n")}`,
+	});
+	cleanups.push(fixture.cleanup);
+	const home = join(fixture.root, "home");
+	const tree = discoverTree(join(home, "root"));
+	const sessions = sources.sessions ?? [];
+	const report = statusReport(
+		tree.workspaces,
+		tree,
+		{
+			sessions,
+			claude: available(sessions.filter(({ harness }) => harness === "claude")),
+			herdr: { available: false, reason: "not inside Herdr" },
+			codex: sources.codex,
+			core: sources.core,
+			host,
+		},
+		home,
+		new Map(),
+	);
+	return { text: renderStatus(report, home), json: statusJson(report) };
+}
+
+function inventory(terminals: CoreTerminal[]): CoreResult {
+	return { available: true, reason: null, terminals, others: 0 };
+}
+
+test("on core the footer names herdr-core and the JSON its host", () => {
+	const core = inventory([entry("t9", "agent", "build-1")]);
+	const build: Running = {
+		name: "build-1",
+		cwd: "/elsewhere",
+		status: "working",
+		harness: "codex",
+	};
+	const { text, json } = statusOn(CORE, ["build-1 codex"], {
+		core,
+		codex: available([build]),
+		sessions: [build],
+	});
+	expect(text).toContain("  live      build-1\n");
+	expect(text).toEndWith(
+		"source: Claude registry; Codex through herdr-core; subagents unchecked.",
+	);
+	expect(json.host).toBe("core");
+	expect(json.sources.core).toEqual(core);
+});
+
+test("a gone session's line names its terminal that has finished or holds a shell", () => {
+	const core = inventory([
+		entry("t9", "finished", "build-1"),
+		entry("t1b", "shell", "build-2"),
+		entry("t1c", "finished", "unlisted-1"),
+	]);
+	const { text } = statusOn(CORE, ["build-1", "build-2"], {
+		core,
+		codex: available(),
+	});
+	expect(text).toContain(
+		[
+			"  GONE      build-1 is listed (CURRENT.md:5) but not running; its terminal t9 has finished",
+			"  GONE      build-2 is listed (CURRENT.md:6) but not running; its terminal t1b holds a shell",
+			"",
+		].join("\n"),
+	);
+	expect(text).not.toContain("unlisted-1");
+});
+
+test("a listed session whose terminal reports no status has an unchecked line of its own", () => {
+	const core = inventory([
+		entry("t9", "unknown", "starting-1"),
+		entry("t1b", "unknown", "silent-1"),
+		entry("t1c", "unknown", "unlisted-1"),
+	]);
+	const { text, json } = statusOn(
+		CORE,
+		["starting-1", "silent-1", "helper-1 subagent"],
+		{ core, codex: available() },
+	);
+	expect(text).toContain(
+		[
+			"  unchecked starting-1 (its terminal t9 reports no status)",
+			"  unchecked silent-1 (its terminal t1b reports no status)",
+			"  unchecked helper-1 (subagent, or unavailable session adapter: can't be checked)",
+			"",
+		].join("\n"),
+	);
+	expect(text).not.toContain("GONE");
+	expect(text).not.toContain("unlisted-1");
+	expect(json.workspaces[0]?.live.gone).toEqual([]);
+});
+
+test("core unavailable leaves listed Codex sessions unchecked and says why in the footer", () => {
+	for (const [host, reason] of [
+		[
+			{
+				kind: "none",
+				reason: "the ancestor walk failed: operation not permitted",
+				mismatch: false,
+			},
+			"the ancestor walk failed: operation not permitted",
+		],
+		[CORE, "terminal.list failed: scratch: no reply in time"],
+	] as const) {
+		const { text, json } = statusOn(host, ["build-1 codex"], {
+			core: { available: false, reason, terminals: [] },
+			codex: { available: false, reason },
+		});
+		expect(
+			json.workspaces[0]?.live.unchecked.map(({ name, reason }) => [
+				name,
+				reason,
+			]),
+		).toEqual([["build-1", reason]]);
+		expect(text).not.toContain("GONE");
+		expect(text).toEndWith(
+			`source: Claude registry; Codex through herdr-core: unchecked (${reason}); subagents unchecked.`,
+		);
+	}
+});
+
+test("on the TUI the text keeps Herdr's footer and the JSON gains the host and an unavailable core", () => {
+	const core: CoreResult = {
+		available: false,
+		reason: "not inside herdr-core",
+		terminals: [],
+	};
+	const { text, json } = statusOn(
+		{ kind: "tui", pane: "p_3", mismatch: false },
+		["build-1 codex"],
+		{ core, codex: available() },
+	);
+	expect(text).toContain(
+		"  GONE      build-1 is listed (CURRENT.md:5) but not running\n",
+	);
+	expect(text).toEndWith(
+		"source: Claude registry; Codex through Herdr; subagents unchecked.",
+	);
+	expect(json.host).toBe("tui");
+	expect(json.sources.core).toEqual(core);
 });

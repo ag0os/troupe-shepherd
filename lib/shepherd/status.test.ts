@@ -245,10 +245,15 @@ function terminal(address: string, fields: Record<string, unknown> = {}) {
 }
 
 /** Running sessions read in a core terminal whose `terminal.list` gives `terminals`. */
-async function onCore(home: string, terminals: unknown[]) {
+async function onCore(
+	home: string,
+	terminals: unknown[],
+	alive: number[] = [],
+) {
 	return runningSessions(
 		fakeToolEnv({
 			home,
+			alivePids: alive,
 			env: {
 				TERM_PROGRAM: "ghostty",
 				HC_TERMINAL_ID: "t1k",
@@ -310,6 +315,78 @@ describe("liveReports on herdr-core", () => {
 		expect(report?.ok).toEqual(["build-1"]);
 		expect(report?.gone).toEqual([]);
 		expect(report?.unchecked).toEqual([]);
+	});
+
+	test("ORPHANED's blind spot: a delegate launched in the workspace folder counts as a Shepherd present", async () => {
+		const { result, tree } = fixture({
+			"root/.shepherd/CURRENT.md": "## Live sessions\n- build-1 codex",
+			"home/.claude/sessions/.keep": "",
+		});
+		const home = join(result.root, "home");
+		const running = await onCore(home, [
+			terminal("t9", {
+				cwd: tree.root.dir,
+				labels: { "shepherd.session": "build-1" },
+				status: { app: "codex", state: "working" },
+			}),
+		]);
+		const report = liveReports(
+			tree.workspaces,
+			tree,
+			running,
+			home,
+			new Map(),
+		).byWorkspace.get(tree.root.name);
+
+		expect(report?.ok).toEqual(["build-1"]);
+		expect(report?.shepherd.map(({ name }) => name)).toEqual(["build-1"]);
+	});
+
+	test("unlisted, labelled delegates in a foreign folder are still Running sessions no workspace lists or contains", async () => {
+		const { result, tree } = fixture({
+			"root/.shepherd/CURRENT.md": "## Live sessions\n",
+			"home/.claude/sessions/4242.json": JSON.stringify({
+				pid: 4242,
+				name: "claude-far",
+				cwd: "/repos/tool",
+				status: "busy",
+			}),
+		});
+		const home = join(result.root, "home");
+		const labels = (session: string) => ({
+			"shepherd.session": session,
+			"shepherd.workspace": tree.root.dir,
+		});
+		const running = await onCore(
+			home,
+			[
+				terminal("t9", {
+					cwd: "/repos/tool",
+					labels: labels("cdx-far"),
+					status: { app: "codex", state: "working" },
+				}),
+				terminal("t1b", {
+					pid: 4242,
+					cwd: "/repos/tool",
+					labels: labels("claude-far"),
+					status: { app: "claude-code", state: "working" },
+				}),
+			],
+			[4242],
+		);
+		const reports = liveReports(
+			tree.workspaces,
+			tree,
+			running,
+			home,
+			new Map(),
+		);
+
+		expect(reports.unattributed.map(({ name }) => name)).toEqual([
+			"claude-far",
+			"cdx-far",
+		]);
+		expect(reports.byWorkspace.get(tree.root.name)?.unlisted).toEqual([]);
 	});
 });
 
