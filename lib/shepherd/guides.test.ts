@@ -208,8 +208,8 @@ describe("charter boundary text", () => {
 		);
 	});
 
-	test("core contains exactly 4,242 words", () => {
-		expect(words(readFileSync(join(prompts, "core.md"), "utf8"))).toBe(4242);
+	test("core contains exactly 4,031 words", () => {
+		expect(words(readFileSync(join(prompts, "core.md"), "utf8"))).toBe(4031);
 	});
 
 	test("software references exactly its five declared named slots", () => {
@@ -277,6 +277,20 @@ test("guide and failure policy explain unknown dotted key warnings", () => {
 			"### Failure policy and accounting",
 		)[1],
 	).toContain(sentence);
+});
+
+// The doc names the memory guide, not core, as where the frontmatter keys and types are.
+test("the design doc sends the memory format to the memory guide", () => {
+	const doc = readFileSync(
+		join(import.meta.dir, "../../docs/SHEPHERD.md"),
+		"utf8",
+	);
+	expect(doc.split("\n")).toContain(
+		"The memory frontmatter keys and the four types are in the `memory` guide (`shepherd tool guide memory`), which core has a session read before it writes a memory.",
+	);
+	expect(doc).not.toContain(
+		"Core names the memory frontmatter keys and the four types",
+	);
 });
 
 // Defaults never widen authority; the charter retains its existing grant boundary.
@@ -389,4 +403,114 @@ test("core's grant rider, Self evolution and SCHEDULED shape lines are whole lin
 		"- **SCHEDULED** <one line>; due: YYYY-MM-DD",
 	])
 		expect(lines).toContain(line);
+});
+
+// Each passage trimmed from core leaves one pointer line, and the text it pointed to is gone from core.
+test("core keeps one pointer for each trimmed passage", () => {
+	const core = readFileSync(join(prompts, "core.md"), "utf8");
+	const lines = core.split("\n");
+	for (const line of [
+		"Your persistent state lives in `.shepherd/` inside the launch directory. It is yours to create and maintain; `shepherd tool guide charter` shows its layout.",
+		"- **Promotion to base**: when a way of working proves itself here and would serve other workspaces, say so. If the user agrees, draft the generalized text for the Troupe base as `shepherd tool guide charter` says.",
+		"One fact per file in `memories/`, each with one index line in `MEMORY.md`. `shepherd tool guide memory` shows the shape and what each type holds; read it before you write one. Delete memories that turn out to be wrong.",
+		"An item with more to it than its line is one directory, `work/todo|in-progress|done/<slug>/`, holding `STATUS.md` plus the artifacts the work produced; advancing a state is a move. Keep artifacts here, not scattered in the directories the work touches. `STATUS.md` answers on its own, in the shape of `docs/STATUS-template.md` (`shepherd tool init` restores a missing one); its `## State` holds current truth only, and superseded detail moves to the journal.",
+		"- **Name sessions; track them by name.** Name every session you start through the host's own naming mechanism, and record it under Live sessions by session name, harness and model, never by terminal location. Read the name back after setting it; some hosts ignore the argument. A session told it is a fork keeps the original's header: name yourself in the host and record that name. In anything the user reads, use the session name; terminal locations belong only in commands. If a delegate has no visible name, name it first. Never put `shepherd` in a session name: peers looking for their own Shepherd message it by mistake.",
+	])
+		expect(lines).toContain(line);
+	expect(lines).not.toContain("Layout:");
+	for (const fragment of [
+		"checkpoint.json    # last certified state",
+		"Ask for the base checkout location once",
+		"state: todo | in-progress | done",
+		"with frontmatter `name`, `description` and `type`",
+		"Your own name is on the header's Session name line",
+	])
+		expect(core).not.toContain(fragment);
+});
+
+// The layout and the promotion steps moved from core land here word for word.
+test("the charter guide holds the layout and the promotion steps whole, just before Grants", () => {
+	const charter = GUIDES.find(({ name }) => name === "charter")?.text ?? "";
+	const start = charter.indexOf("\n## Workspace layout\n") + 1;
+	expect(start).toBeGreaterThan(0);
+	expect(charter.slice(start, charter.indexOf("\n## Grants\n") + 1)).toBe(
+		[
+			"## Workspace layout",
+			"",
+			"Layout:",
+			"",
+			"```",
+			".shepherd/",
+			"  charter.md         # what this workspace is and the agreed way of working",
+			"  CURRENT.md         # index of the work and handoff to the next session",
+			"  pending.md         # warnings awaiting destinations",
+			"  work/              # one dir per item under todo/ in-progress/ done/",
+			"  MEMORY.md          # index: one line per memory, no content",
+			"  memories/          # one fact per file",
+			"  journal.md         # append only session log, current month",
+			"  checkpoint.json    # last certified state",
+			"  checkpoints/       # certified CURRENT copies",
+			"  docs/              # living documentation you write for yourself, indexed in INDEX.md",
+			"  archive/           # closed work and past journal months, indexed in INDEX.md",
+			"  integrations/      # workspace local capability modules (*.md)",
+			"```",
+			"",
+			"## Promotion to base",
+			"",
+			"If the user agrees, draft the generalized text for the Troupe base (core or a module under `system-prompts/shepherd/`). Ask for the base checkout location once and keep it as a `reference` memory. Promoted text must stay free of workspace specifics, and a module must say when it applies or be gated by the launcher.",
+			"",
+			"",
+		].join("\n"),
+	);
+});
+
+// Core points to the STATUS template and the memory guide for what it no longer shows.
+test("text trimmed from core stays where core now points", () => {
+	const template = readFileSync(
+		join(prompts, "templates/STATUS-template.md"),
+		"utf8",
+	).split("\n");
+	expect(template.slice(1, 12)).toEqual([
+		"---",
+		"state: todo | in-progress | done",
+		"opened: YYYY-MM-DD",
+		"closed: YYYY-MM-DD        # once done",
+		"blocked_on: who or what   # while blocked",
+		"---",
+		"# <slug>: one line",
+		"## What and origin        # who asked, when, links",
+		"## State                  # current truth only; superseded detail moves to the journal",
+		"## Next",
+		"## Next session must know",
+	]);
+	const memory = GUIDES.find(({ name }) => name === "memory")?.text ?? "";
+	expect(
+		readFileSync(join(prompts, "guides/memory.md"), "utf8")
+			.split("\n")
+			.slice(2, 16),
+	).toEqual([
+		"One fact per file in `.shepherd/memories/`, with frontmatter:",
+		"",
+		"    ---",
+		"    name: short-kebab-slug",
+		"    description: one line used to judge relevance during recall",
+		"    type: user | preference | project | reference",
+		"    ---",
+		"",
+		"    The fact itself. Convert relative dates to absolute. Link related memories with [[name]].",
+		"",
+		"- user: who the user is, their role, context, recurring collaborators.",
+		"- preference: how the user wants you to work, with the why.",
+		"- project: ongoing work, goals, constraints not derivable from the files in the directory.",
+		"- reference: pointers to external resources, dashboards, tickets, machines.",
+	]);
+	expect(memory).toContain(
+		"After writing a memory, add one line to `MEMORY.md`",
+	);
+	expect(memory.split("\n")).toContain(
+		"    type: user | preference | project | reference",
+	);
+	expect(memory).toContain(
+		"Update rather than duplicate, delete memories that turn out to be wrong, and do not persist what the directory itself already records.",
+	);
 });
