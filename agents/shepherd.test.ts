@@ -2082,7 +2082,7 @@ describe("model handoff header", () => {
 		}
 	});
 
-	test("core uses the header ceiling within the 4250 word budget", () => {
+	test("core uses the header ceiling within the 4100 word budget", () => {
 		const core = text("system-prompts/shepherd/core.md");
 		const handoff =
 			core.split("## Hand off before you degrade")[1]?.split("\n## ")[0] ?? "";
@@ -2102,7 +2102,7 @@ describe("model handoff header", () => {
 		expect(count.exitCode).toBe(0);
 		expect(
 			Number(count.stdout.toString().trim().split(/\s+/)[0]),
-		).toBeLessThanOrEqual(4250);
+		).toBeLessThanOrEqual(4100);
 	});
 });
 
