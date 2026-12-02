@@ -9,6 +9,7 @@ import {
 import { dirname, isAbsolute, join } from "node:path";
 import { codexDefaults, configuredHome } from "./codex-defaults";
 import { loadConfig, userConfigFile } from "./config";
+import { hostFromEnv } from "./host";
 import { baseLocation } from "./package-resolution";
 import type { ToolEnv } from "./sessions";
 
@@ -174,6 +175,37 @@ async function askHcVersion(
 	} finally {
 		clearTimeout(timer);
 	}
+}
+
+const BOTH_HOSTS =
+	"both Herdr TUI and herdr-core variables are set (HERDR_ENV=1 and HC_TERMINAL_ID)";
+const CLEAR_HOST = `sessions work on the host named above; to clear the other host's variables:
+if the core was started from inside a Herdr pane: from a login shell outside both, run hc server restart --fresh, then open new terminals (running ones keep the old variables)
+if the Herdr TUI was started from inside a core terminal: quit it and start it from a terminal outside herdr-core`;
+
+/** Which host's variables the environment carries; never asks a core. */
+function hostVariables(
+	env: ToolEnv["env"],
+): Pick<DoctorCheck, "status" | "summary" | "edit"> {
+	const host = hostFromEnv(env);
+	if (host.mismatch)
+		return {
+			status: "gap",
+			summary:
+				host.kind === "tui"
+					? `${BOTH_HOSTS}; with TERM_PROGRAM=herdr a session here is on the Herdr TUI`
+					: `${BOTH_HOSTS}; a session here is on herdr-core if it runs inside that terminal, else on neither`,
+			edit: CLEAR_HOST,
+		};
+	const summary =
+		host.kind === "tui"
+			? "Herdr TUI"
+			: host.kind === "needs-proof"
+				? "herdr-core (a session here is on core only if it runs inside that terminal)"
+				: env.HERDR_ENV === "1"
+					? "HERDR_ENV=1 without TERM_PROGRAM=herdr (a session here is on neither host)"
+					: "none";
+	return { status: "ok", summary: `terminal host variables: ${summary}` };
 }
 
 const statusLineCommand = `jq -r '"\\(.model.display_name) \\(.context_window.used_percentage // 0 | floor)%"'`;
@@ -347,6 +379,8 @@ export async function runDoctor(
 		else
 			add("core:version", "ok", `hc ${version.text} (minimum ${MINIMUM_HC})`);
 	}
+	const host = hostVariables(env);
+	add("host:variables", host.status, host.summary, undefined, host.edit);
 	// The binary reads base packages from its checkout at run time (D2).
 	const base = toolEnv.packageBase ?? baseLocation();
 	const hasPackage = (() => {

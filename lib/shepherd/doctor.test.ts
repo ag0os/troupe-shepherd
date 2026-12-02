@@ -270,7 +270,7 @@ describe("doctor filesystem checks", () => {
 		const f = fixture();
 		complete(f);
 		const result = await f.run();
-		expect(result.totals).toEqual({ ok: 13, gap: 0, skip: 2 });
+		expect(result.totals).toEqual({ ok: 14, gap: 0, skip: 2 });
 		expect(doctorExitCode(result)).toBe(0);
 		expect(result.checks.map((entry) => entry.id)).toEqual([
 			"path:claude",
@@ -280,6 +280,7 @@ describe("doctor filesystem checks", () => {
 			"path:jq",
 			"path:shepherd",
 			"core:version",
+			"host:variables",
 			"packages:base",
 			"config:user",
 			"claude:settings",
@@ -778,5 +779,112 @@ describe("hc version", () => {
 		complete(absent);
 		await absent.run();
 		expect(absent.calls).toEqual([]);
+	});
+});
+
+describe("terminal host variables", () => {
+	const clear = [
+		"sessions work on the host named above; to clear the other host's variables:",
+		"if the core was started from inside a Herdr pane: from a login shell outside both, run hc server restart --fresh, then open new terminals (running ones keep the old variables)",
+		"if the Herdr TUI was started from inside a core terminal: quit it and start it from a terminal outside herdr-core",
+	].join("\n");
+	const both =
+		"both Herdr TUI and herdr-core variables are set (HERDR_ENV=1 and HC_TERMINAL_ID)";
+	const cases: [
+		string,
+		Record<string, string>,
+		{ status: "ok" | "gap"; summary: string; edit?: string },
+	][] = [
+		[
+			"the Herdr TUI's pair",
+			{ HERDR_ENV: "1", TERM_PROGRAM: "herdr" },
+			{ status: "ok", summary: "terminal host variables: Herdr TUI" },
+		],
+		[
+			"HERDR_ENV=1 alone",
+			{ HERDR_ENV: "1", TERM_PROGRAM: "other" },
+			{
+				status: "ok",
+				summary:
+					"terminal host variables: HERDR_ENV=1 without TERM_PROGRAM=herdr (a session here is on neither host)",
+			},
+		],
+		[
+			"core's terminal",
+			{ HC_TERMINAL_ID: "t-7", HC_TERMINAL_SOCKET: "/made/up/core.sock" },
+			{
+				status: "ok",
+				summary:
+					"terminal host variables: herdr-core (a session here is on core only if it runs inside that terminal)",
+			},
+		],
+		[
+			"neither host",
+			{ TERM_PROGRAM: "herdr" },
+			{ status: "ok", summary: "terminal host variables: none" },
+		],
+		[
+			"both, with the TUI's pair",
+			{ HERDR_ENV: "1", TERM_PROGRAM: "herdr", HC_TERMINAL_ID: "t-7" },
+			{
+				status: "gap",
+				summary: `${both}; with TERM_PROGRAM=herdr a session here is on the Herdr TUI`,
+				edit: clear,
+			},
+		],
+		[
+			"both, without TERM_PROGRAM=herdr",
+			{ HERDR_ENV: "1", HC_TERMINAL_ID: "t-7" },
+			{
+				status: "gap",
+				summary: `${both}; a session here is on herdr-core if it runs inside that terminal, else on neither`,
+				edit: clear,
+			},
+		],
+	];
+	for (const [name, variables, expected] of cases)
+		test(`${name}: reported from variables only`, async () => {
+			const f = fixture();
+			f.toolEnv.env = { ...f.toolEnv.env, ...variables };
+			const asked: string[] = [];
+			f.toolEnv.coreRequest = async (socket) => {
+				asked.push(`socket ${socket}`);
+				throw new Error("doctor must not ask a core socket");
+			};
+			f.toolEnv.parentPid = async (pid) => {
+				asked.push(`parent of ${pid}`);
+				throw new Error("doctor must not look up a parent");
+			};
+			expect(check(await f.run(), "host:variables")).toEqual({
+				id: "host:variables",
+				...expected,
+			});
+			expect(asked).toEqual([]);
+			expect(f.calls).toEqual([]);
+		});
+	test("doctor asks for no core hook and keeps the Herdr hook checks beside core's variables", async () => {
+		const f = fixture({ bins: ["claude", "codex", "herdr", "hc", "jq"] });
+		f.put(".codex/auth.json", "{}");
+		f.toolEnv.env = { ...f.toolEnv.env, HC_TERMINAL_ID: "t-7" };
+		const result = await f.run();
+		const codexHome = join(f.home, ".codex");
+		for (const id of ["claude:herdr-hook", `codex:herdr-hook:${codexHome}`])
+			expect(check(result, id)).toMatchObject({
+				status: "gap",
+				summary: "Herdr SessionStart hook missing or script absent",
+			});
+		expect(check(result, "claude:herdr-hook").edit).toBe(
+			"herdr integration install claude",
+		);
+		expect(check(result, `codex:herdr-hook:${codexHome}`).edit).toBe(
+			"herdr integration install codex",
+		);
+		for (const id of ["path:hc", "core:version", "host:variables"])
+			expect(check(result, id).status).toBe("ok");
+		expect(
+			result.checks
+				.filter((entry) => /hook/.test(entry.id))
+				.map((entry) => entry.id),
+		).toEqual(["claude:herdr-hook", `codex:herdr-hook:${codexHome}`]);
 	});
 });
