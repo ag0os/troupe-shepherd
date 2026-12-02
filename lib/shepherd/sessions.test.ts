@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { type Config, DEFAULT_HANDOFF_CEILINGS, DEFAULT_START } from "./config";
 import type { CoreReply } from "./core-socket";
 import type { Host } from "./host";
+import { sessionView } from "./session-view";
 import {
 	claudeRegistry,
 	claudeSessions,
@@ -819,6 +820,59 @@ describe("herdr-core source", () => {
 			keep: false,
 			outlivesParent: false,
 		});
+	});
+
+	test("an entry holds what its own record says when a later record repeats its address", async () => {
+		const home = fixture({ ".claude/sessions/.keep": "" });
+		const { toolEnv } = coreCase(home, [
+			{
+				address: "t9",
+				state: "starting",
+				pid: 42,
+				cwd: "/fixture",
+				labels: { "shepherd.session": "ws-build" },
+				status: null,
+				foreground: { name: "codex", argv: ["codex"], pid: 42 },
+			},
+			{
+				address: "t9",
+				state: "finished",
+				pid: 42,
+				cwd: "/fixture",
+				labels: {},
+				status: null,
+			},
+		]);
+		const result = await runningSessions(toolEnv, config());
+		expect(
+			result.core.terminals.map(({ address, holds, session }) => [
+				address,
+				holds,
+				session,
+			]),
+		).toEqual([["t9", "unknown", "ws-build"]]);
+		expect(result.sessions).toEqual([]);
+		const view = sessionView({
+			listed: [
+				{
+					name: "ws-build",
+					line: 3,
+					retired: false,
+					subagent: false,
+					codex: true,
+				},
+			],
+			running: result.sessions,
+			sources: { claude: result.claude, codex: result.codex },
+			workspace: { dir: "/fixture", hasChildren: false, prefix: "ws" },
+			writer: null,
+			updatedName: null,
+			silentTerminals: silentTerminals(result.core),
+		});
+		expect(view.gone).toEqual([]);
+		expect(view.unchecked.map(({ name, reason }) => [name, reason])).toEqual([
+			["ws-build", "its terminal t9 reports no status"],
+		]);
 	});
 
 	test("a failed terminal.list makes core and Codex unavailable with its reason", async () => {

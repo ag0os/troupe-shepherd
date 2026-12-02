@@ -567,6 +567,7 @@ export async function coreInventory(
 		if (problem) return failed(`terminal.list failed: ${problem}`);
 	}
 	const records = list as Record<string, unknown>[];
+	// For parents only: an entry's own `holds` comes from its own record.
 	const holds = new Map(
 		records.map((record) => [record.address as string, holdsOf(record)]),
 	);
@@ -593,7 +594,7 @@ export async function coreInventory(
 				name: stringOr(record.name),
 				state: stringOr(record.state) ?? "?",
 				agent: status !== null,
-				holds: holds.get(record.address as string) ?? "unknown",
+				holds: holdsOf(record),
 				harness,
 				session,
 				item: label(record, ITEM_LABEL),
