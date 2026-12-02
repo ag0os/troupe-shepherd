@@ -27,6 +27,11 @@ export type SessionViewInput = {
 		listedNames: ReadonlySet<string>;
 		owner: (cwd: string) => boolean;
 	};
+	/**
+	 * Listed names whose labelled terminal shows no status and no confirmed
+	 * end, each with its terminal's address: unchecked unless running.
+	 */
+	silentTerminals?: ReadonlyMap<string, string>;
 };
 
 export type SessionView = {
@@ -41,6 +46,16 @@ export type SessionView = {
 
 const NOT_READ = "source not read here";
 
+/** Why a listed session is unchecked when its terminal reports nothing. */
+export function silentReason(address: string): string {
+	return `its terminal ${address} reports no status`;
+}
+
+/** Whether an unchecked reason is a silent terminal's. */
+export function isSilentReason(reason: string): boolean {
+	return /^its terminal \S+ reports no status$/.test(reason);
+}
+
 /** Classify one workspace's listed and running sessions and name any drift. */
 export function sessionView(input: SessionViewInput): SessionView {
 	const { listed, running, sources, workspace, writer, updatedName } = input;
@@ -53,7 +68,11 @@ export function sessionView(input: SessionViewInput): SessionView {
 		if (session.subagent) return "subagent";
 		const source = sources[session.codex ? "codex" : "claude"];
 		if (!source) return NOT_READ;
-		return source.available ? undefined : (source.reason ?? NOT_READ);
+		if (!source.available) return source.reason ?? NOT_READ;
+		const terminal = input.silentTerminals?.get(session.name);
+		return terminal !== undefined && !runningNames.has(session.name)
+			? silentReason(terminal)
+			: undefined;
 	};
 	const checked = active.filter((session) => !unavailable(session));
 	const shepherds = running.filter(
