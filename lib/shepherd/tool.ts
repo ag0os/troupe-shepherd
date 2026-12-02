@@ -504,7 +504,7 @@ export async function runTool(
 	}
 	if (command === "doctor") {
 		if (args.length > 1) return usage();
-		const diagnosed = runDoctor(toolEnv);
+		const diagnosed = await runDoctor(toolEnv);
 		return result(
 			flags.json === true
 				? JSON.stringify(doctorJson(diagnosed), null, 2)

@@ -130,7 +130,7 @@ const statusLineCommand = `jq -r '"\\(.model.display_name) \\(.context_window.us
 const statusLineJson = `"statusLine": {"type": "command", "command": ${JSON.stringify(statusLineCommand)}}`;
 
 /** Inspect only injected environment values and files, without starting commands. */
-export function runDoctor(toolEnv: ToolEnv): DoctorResult {
+export async function runDoctor(toolEnv: ToolEnv): Promise<DoctorResult> {
 	const { home, env, now } = toolEnv;
 	const checks: DoctorCheck[] = [];
 	const add = (
