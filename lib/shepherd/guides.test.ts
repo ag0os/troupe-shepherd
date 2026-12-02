@@ -390,3 +390,31 @@ test("core's grant rider, Self evolution and SCHEDULED shape lines are whole lin
 	])
 		expect(lines).toContain(line);
 });
+
+// Core points to the STATUS template and the memory guide for what it no longer shows.
+test("text trimmed from core stays where core now points", () => {
+	const template = readFileSync(
+		join(prompts, "templates/STATUS-template.md"),
+		"utf8",
+	).split("\n");
+	expect(template.slice(1, 12)).toEqual([
+		"---",
+		"state: todo | in-progress | done",
+		"opened: YYYY-MM-DD",
+		"closed: YYYY-MM-DD        # once done",
+		"blocked_on: who or what   # while blocked",
+		"---",
+		"# <slug>: one line",
+		"## What and origin        # who asked, when, links",
+		"## State                  # current truth only; superseded detail moves to the journal",
+		"## Next",
+		"## Next session must know",
+	]);
+	const memory = GUIDES.find(({ name }) => name === "memory")?.text ?? "";
+	expect(memory.split("\n")).toContain(
+		"    type: user | preference | project | reference",
+	);
+	expect(memory).toContain(
+		"Update rather than duplicate, delete memories that turn out to be wrong, and do not persist what the directory itself already records.",
+	);
+});

@@ -424,3 +424,20 @@ test("master init metadata is valid and stripped template body stays pinned", as
 		),
 	);
 });
+
+// Core's Work tracking names this restore.
+test("restores a missing STATUS template in an initialized workspace", () => {
+	const { root, now } = fixture();
+	applyInit(root, { master: false, now });
+	const path = join(root, ".shepherd/docs/STATUS-template.md");
+	fs.rmSync(path);
+	const result = applyInit(root, { master: false, now });
+	expect(result.created).toEqual(["docs/STATUS-template.md"]);
+	const template = TEMPLATES.find(
+		(item) => item.path === "docs/STATUS-template.md",
+	);
+	expect(template).toBeDefined();
+	expect(fs.readFileSync(path, "utf8")).toBe(
+		renderTemplate(template?.text ?? "", now),
+	);
+});
