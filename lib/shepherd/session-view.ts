@@ -28,8 +28,9 @@ export type SessionViewInput = {
 		owner: (cwd: string) => boolean;
 	};
 	/**
-	 * Listed names whose labelled terminal shows no status and no confirmed
-	 * end, each with its terminal's address: unchecked unless running.
+	 * Session names whose labelled terminal shows no status and no confirmed
+	 * end, each with its terminal's address: a listed one is unchecked
+	 * unless running.
 	 */
 	silentTerminals?: ReadonlyMap<string, string>;
 };
@@ -47,7 +48,7 @@ export type SessionView = {
 const NOT_READ = "source not read here";
 
 /** Why a listed session is unchecked when its terminal reports nothing. */
-export function silentReason(address: string): string {
+function silentReason(address: string): string {
 	return `its terminal ${address} reports no status`;
 }
 
