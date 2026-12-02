@@ -13,6 +13,7 @@ import {
 	latestClaudeTranscriptMtime,
 	namedSessions,
 	runningSessions,
+	silentTerminals,
 } from "./sessions";
 import { fakeToolEnv, jsonCommandResult, makeTree } from "./test-support";
 
@@ -835,5 +836,56 @@ describe("herdr-core source", () => {
 		expect(tui.host.kind).toBe("tui");
 		expect(tui.core).toEqual(none.core);
 		expect(tui.codex).toEqual({ available: true, sessions: [] });
+	});
+
+	test("a shell in the foreground that is not the terminal's own program reports no status", async () => {
+		const home = fixture({});
+		const { toolEnv } = coreCase(home, [
+			terminal("t6a", {
+				pid: 76000,
+				argv: ["codex"],
+				labels: { "shepherd.session": "nested-1" },
+				foreground: { argv: ["/bin/zsh"], name: "zsh", pid: 76001 },
+			}),
+			terminal("t6b", {
+				pid: 76002,
+				labels: { "shepherd.session": "login-1" },
+				foreground: { argv: ["-zsh"], name: null, pid: 76002 },
+			}),
+		]);
+		const { core } = await runningSessions(toolEnv, config());
+		expect(
+			core.terminals.map(({ address, holds }) => [address, holds]),
+		).toEqual([
+			["t6a", "unknown"],
+			["t6b", "shell"],
+		]);
+	});
+
+	test("silentTerminals names each session whose first such terminal reports no status", async () => {
+		const home = fixture({});
+		const label = (name: string) => ({ "shepherd.session": name });
+		const { toolEnv } = coreCase(home, [
+			terminal("t7a", {
+				labels: label("quiet-1"),
+				foreground: { argv: ["codex"], name: "codex", pid: 77000 },
+			}),
+			terminal("t7b", {
+				labels: label("quiet-1"),
+				foreground: { argv: ["codex"], name: "codex", pid: 77001 },
+			}),
+			terminal("t7c", { labels: label("kept-1") }),
+			terminal("t7d", {
+				state: "finished",
+				labels: label("ended-1"),
+				foreground: undefined,
+			}),
+			terminal("t7e", {
+				labels: label("working-1"),
+				status: { app: "codex", state: "working" },
+			}),
+		]);
+		const { core } = await runningSessions(toolEnv, config());
+		expect([...silentTerminals(core)]).toEqual([["quiet-1", "t7a"]]);
 	});
 });
