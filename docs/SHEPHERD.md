@@ -315,15 +315,18 @@ Init writes no `charter.md`. Launch Shepherd afterwards to agree the charter; `s
 
 ### Doctor
 
-`tool doctor` checks the machine from the launch directory, which need not be a workspace. It reads files and runs no external commands. Each check reports `ok`, `gap` with an edit to apply by hand, or `skip` when a dependency is absent. It never changes settings. `--json` reports check ids, statuses, edits and totals.
+`tool doctor` checks the machine from the launch directory, which need not be a workspace. It reads files and runs one external command, `hc --version`, only when `hc` is on PATH. Each check reports `ok`, `gap` with an edit to apply by hand, or `skip` when a dependency is absent. It never changes settings. `--json` reports check ids, statuses, edits and totals.
 
 | Check id | What it checks |
 |----------|----------------|
 | `path:claude` | Claude Code is executable on PATH |
 | `path:codex` | Codex is executable on PATH; skipped when Codex is not configured |
 | `path:herdr` | Herdr is executable on PATH; absence skips this and its hook checks |
+| `path:hc` | herdr-core's `hc` is executable on PATH; absence skips this and the version check |
 | `path:jq` | `jq` is executable on PATH for the status line |
 | `path:shepherd` | Shepherd on PATH resolves to this binary, comparing realpaths |
+| `core:version` | `hc --version` reports 0.1.22 or later; the only command doctor runs |
+| `host:variables` | Which terminal host's variables the environment carries; both at once is a gap. It reads variables and does not verify the host |
 | `packages:base` | The base package location, `packages/` in the binary's checkout, exists and holds at least one package; without it the binary composes without software |
 | `config:user` | User config is absent or valid; a configured `codex.homeFile` is readable and names an absolute existing directory; `CODEX_HOME`, if set, is absolute |
 | `claude:settings` | Claude settings are absent or a readable JSON object |
