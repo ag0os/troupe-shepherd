@@ -317,6 +317,34 @@ describe("liveReports on herdr-core", () => {
 		expect(report?.unchecked).toEqual([]);
 	});
 
+	test("a terminal list with a malformed record leaves a listed Codex session unchecked, not gone", async () => {
+		const { result, tree } = fixture({
+			"root/.shepherd/CURRENT.md": "## Live sessions\n- build-1 codex",
+			"home/.claude/sessions/.keep": "",
+		});
+		const home = join(result.root, "home");
+		const running = await onCore(home, [
+			terminal("t9", {
+				cwd: tree.root.dir,
+				labels: { "shepherd.session": "build-1" },
+				status: { app: "codex", state: "working" },
+			}),
+			{ ...terminal("t1b"), address: undefined },
+		]);
+		const report = liveReports(
+			tree.workspaces,
+			tree,
+			running,
+			home,
+			new Map(),
+		).byWorkspace.get(tree.root.name);
+
+		expect(report?.gone).toEqual([]);
+		expect(report?.unchecked.map(({ name, reason }) => [name, reason])).toEqual(
+			[["build-1", "terminal.list failed: a record has no address"]],
+		);
+	});
+
 	test("ORPHANED's blind spot: a delegate launched in the workspace folder counts as a Shepherd present", async () => {
 		const { result, tree } = fixture({
 			"root/.shepherd/CURRENT.md": "## Live sessions\n- build-1 codex",

@@ -603,6 +603,31 @@ describe("herdr-core source", () => {
 		expect(sessions.map(({ name }) => name)).toEqual(["codex t2c (unnamed)"]);
 	});
 
+	test("only claude-code and codex give a harness, never an inherited name", async () => {
+		const home = fixture({});
+		const app = (name: string) => ({ app: name, state: "working" });
+		const { toolEnv } = coreCase(home, [
+			terminal("t8a", { status: app("toString") }),
+			terminal("t8b", { status: app("constructor") }),
+			terminal("t8c", { status: app("__proto__") }),
+			terminal("t8d", {
+				labels: { "shepherd.session": "odd-1" },
+				status: app("toString"),
+			}),
+		]);
+		const { core, sessions } = await runningSessions(toolEnv, config());
+		if (!core.available) throw new Error(core.reason);
+		expect(
+			core.terminals.map(({ address, harness, session }) => ({
+				address,
+				harness,
+				session,
+			})),
+		).toEqual([{ address: "t8d", harness: null, session: "odd-1" }]);
+		expect(core.others).toBe(3);
+		expect(sessions).toEqual([]);
+	});
+
 	test("Running gains only live Codex terminals with a status, named by their label", async () => {
 		const home = fixture({
 			".claude/sessions/4242.json": JSON.stringify({
@@ -715,12 +740,16 @@ describe("herdr-core source", () => {
 				foreground: { argv: ["vim"], name: "vim", pid: 75000 },
 			}),
 			terminal("p4", { state: "finished", foreground: undefined }),
+			terminal("p5", { state: undefined }),
+			terminal("p6", { state: "starting" }),
 			child("c1", "p1"),
 			child("c2", "p2"),
 			child("c3", "p3"),
 			child("c4", "p4"),
 			child("c5", "gone"),
 			child("c6", null),
+			child("c7", "p5"),
+			child("c8", "p6"),
 		]);
 		const { core } = await runningSessions(toolEnv, config());
 		const children = core.terminals.filter(({ address }) =>
@@ -740,6 +769,8 @@ describe("herdr-core source", () => {
 			["c4", "p4", "finished", false],
 			["c5", "gone", "absent", false],
 			["c6", null, null, true],
+			["c7", "p5", "unknown", false],
+			["c8", "p6", "unknown", false],
 		]);
 		expect(children[0]).toEqual({
 			address: "c1",
@@ -784,6 +815,29 @@ describe("herdr-core source", () => {
 			[
 				async () => ({ jsonrpc: "2.0" as const, id: 1, result: {} }),
 				"terminal.list failed: the reply holds no terminal list",
+			],
+			[
+				async () => ({
+					jsonrpc: "2.0" as const,
+					id: 1,
+					result: {
+						terminals: [
+							terminal("t9", { status: { app: "codex", state: "idle" } }),
+							{ ...terminal("t1b"), address: 7 },
+						],
+					},
+				}),
+				"terminal.list failed: a record has no address",
+			],
+			[
+				async () => ({
+					jsonrpc: "2.0" as const,
+					id: 1,
+					result: {
+						terminals: [terminal("t9", { labels: "shepherd.session=build-1" })],
+					},
+				}),
+				"terminal.list failed: terminal t9 has labels that are not an object",
 			],
 		] as const) {
 			const { toolEnv } = coreCase(home, [], {}, list);
@@ -884,8 +938,14 @@ describe("herdr-core source", () => {
 				labels: label("working-1"),
 				status: { app: "codex", state: "working" },
 			}),
+			terminal("t7f", { state: undefined, labels: label("stateless-1") }),
+			terminal("t7g", { state: "starting", labels: label("starting-1") }),
 		]);
 		const { core } = await runningSessions(toolEnv, config());
-		expect([...silentTerminals(core)]).toEqual([["quiet-1", "t7a"]]);
+		expect([...silentTerminals(core)]).toEqual([
+			["quiet-1", "t7a"],
+			["stateless-1", "t7f"],
+			["starting-1", "t7g"],
+		]);
 	});
 });

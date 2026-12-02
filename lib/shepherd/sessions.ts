@@ -468,11 +468,6 @@ const SHELLS = new Set([
 	"nu",
 ]);
 
-const HARNESSES: Record<string, Running["harness"]> = {
-	"claude-code": "claude",
-	codex: "codex",
-};
-
 function isObject(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -496,8 +491,13 @@ function foregroundProgram(foreground: Record<string, unknown>): string | null {
 	return title.replace(/^-/, "").split("/").pop() ?? null;
 }
 
+/**
+ * `finished` only for a finished state; a state that is neither live nor
+ * finished, absent included, is `unknown`.
+ */
 function holdsOf(record: Record<string, unknown>): Holds {
-	if (record.state !== "live") return "finished";
+	if (record.state === "finished") return "finished";
+	if (record.state !== "live") return "unknown";
 	if (isObject(record.status)) return "agent";
 	const foreground = record.foreground;
 	if (
@@ -513,8 +513,19 @@ function holdsOf(record: Record<string, unknown>): Holds {
 
 function harnessOf(record: Record<string, unknown>): Running["harness"] | null {
 	const status = record.status;
-	if (!isObject(status) || typeof status.app !== "string") return null;
-	return HARNESSES[status.app] ?? null;
+	if (!isObject(status)) return null;
+	if (status.app === "claude-code") return "claude";
+	if (status.app === "codex") return "codex";
+	return null;
+}
+
+/** Why a listed record cannot be read, or null when it can. */
+function malformed(record: unknown): string | null {
+	if (!isObject(record) || typeof record.address !== "string")
+		return "a record has no address";
+	if (record.labels !== undefined && !isObject(record.labels))
+		return `terminal ${record.address} has labels that are not an object`;
+	return null;
 }
 
 function failed(reason: string): CoreResult {
@@ -551,10 +562,11 @@ export async function coreInventory(
 	if (!Array.isArray(list)) {
 		return failed("terminal.list failed: the reply holds no terminal list");
 	}
-	const records = list.filter(
-		(record): record is Record<string, unknown> =>
-			isObject(record) && typeof record.address === "string",
-	);
+	for (const record of list) {
+		const problem = malformed(record);
+		if (problem) return failed(`terminal.list failed: ${problem}`);
+	}
+	const records = list as Record<string, unknown>[];
 	const holds = new Map(
 		records.map((record) => [record.address as string, holdsOf(record)]),
 	);
