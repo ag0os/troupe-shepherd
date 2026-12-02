@@ -377,6 +377,12 @@ Configuration is layered from the user file at `$XDG_CONFIG_HOME/shepherd/config
 
 The built-in Claude figure is the midpoint of the previous 40 to 50% advice. Codex/GPT starts at 80%. Configuration lets each model's observed behavior determine its ceiling.
 
+## Terminal host
+
+One function decides which terminal host a process runs in, `detectHost` in `lib/shepherd/host.ts`. Nothing calls it yet. The rule: `TERM_PROGRAM=herdr` and `HERDR_ENV=1` means the Herdr TUI; else `HC_TERMINAL_ID` set and `hc get` shows a live terminal whose pid is an ancestor of this process means herdr-core; else none.
+
+The TUI answer carries the pane from `HERDR_PANE_ID` and comes from variables alone. `hostFromEnv` reads only variables and answers TUI, none, or that the proof is needed; it never answers herdr-core. The proof reads the record `hc get` shows as `terminal.get` over the core's Unix socket and never runs `hc`, because an `hc` command can start a core and a socket connect starts nothing. The sockets are tried in order, and the first that answers wins: `HC_TERMINAL_SOCKET`, `HC_SOCKET`, then the first line of `core.lock` under `${XDG_STATE_HOME:-$HOME/.local/state}/herdr-core/${HC_SESSION:-default}/`. Each connect and each reply has one second. Then `ps -o ppid= -p <pid>` walks up from this process, at most 64 steps, stopping at pid 1. A none after a failed proof carries one of these reasons: `no core socket answered`, `terminal <id> not found`, `terminal <id> has finished`, `this process does not run inside terminal <id>`, `the ancestor walk failed: <ps error>`, `the ancestor walk passed 64 steps`. A none without `HC_TERMINAL_ID` has no reason. Every answer says whether both hosts' variables are present (`HERDR_ENV=1` and `HC_TERMINAL_ID`): a TUI started inside a core terminal is the TUI, and a core started from a TUI pane, whose terminals say `TERM_PROGRAM=ghostty`, is herdr-core once proven. Detection never throws.
+
 ## Backends
 
 Shepherd declares Claude first, so Claude is the default. Select Codex with `--backend codex`; backend selection is never taken from the environment. Both backends receive the same prompt layers, but the generated context header names the selected backend. Codex receives the composed prompt as `developer_instructions`. Backend executables are found on `PATH`.
