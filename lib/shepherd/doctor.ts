@@ -126,11 +126,68 @@ function hookPaths(settings: Record<string, unknown>, home: string): string[] {
 	});
 }
 
+const MINIMUM_HC = "0.1.22";
+const HC_LIMIT_MS = 3000;
+
+function firstLine(text: string): string | undefined {
+	return text
+		.split("\n")
+		.map((line) => line.trim())
+		.find(Boolean);
+}
+/** The version in the first `hc X.Y.Z` line of stdout, else of stderr. */
+function hcVersion(output: { stdout: string; stderr: string }) {
+	for (const text of [output.stdout, output.stderr])
+		for (const line of text.split("\n")) {
+			const found = /^hc (\d+)\.(\d+)\.(\d+)(?:\s|$)/.exec(line.trim());
+			if (found)
+				return {
+					text: found.slice(1, 4).join("."),
+					parts: found.slice(1, 4).map(Number),
+				};
+		}
+	return undefined;
+}
+function olderThanMinimum(parts: number[]): boolean {
+	const minimum = MINIMUM_HC.split(".").map(Number);
+	for (let i = 0; i < minimum.length; i++)
+		if ((parts[i] ?? 0) !== (minimum[i] ?? 0))
+			return (parts[i] ?? 0) < (minimum[i] ?? 0);
+	return false;
+}
+/** Run `hc --version`, the one command doctor runs, held to a time limit. */
+async function askHcVersion(
+	toolEnv: ToolEnv,
+	limitMs: number,
+): Promise<{ stdout: string; stderr: string } | "timeout" | Error> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const timeout = new Promise<"timeout">((resolve) => {
+		timer = setTimeout(() => resolve("timeout"), limitMs);
+	});
+	try {
+		return await Promise.race([
+			toolEnv.runCommand({ argv: ["hc", "--version"] }),
+			timeout,
+		]);
+	} catch (error) {
+		return error instanceof Error ? error : new Error(String(error));
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
 const statusLineCommand = `jq -r '"\\(.model.display_name) \\(.context_window.used_percentage // 0 | floor)%"'`;
 const statusLineJson = `"statusLine": {"type": "command", "command": ${JSON.stringify(statusLineCommand)}}`;
 
-/** Inspect only injected environment values and files, without starting commands. */
-export async function runDoctor(toolEnv: ToolEnv): Promise<DoctorResult> {
+/**
+ * Inspect injected environment values and files. The one command started is
+ * `hc --version`, only when `hc` is on the injected PATH, raced against
+ * `limitMs` (3 seconds; tests pass less). A hung `hc` is not stopped.
+ */
+export async function runDoctor(
+	toolEnv: ToolEnv,
+	limitMs = HC_LIMIT_MS,
+): Promise<DoctorResult> {
 	const { home, env, now } = toolEnv;
 	const checks: DoctorCheck[] = [];
 	const add = (
@@ -203,6 +260,7 @@ export async function runDoctor(toolEnv: ToolEnv): Promise<DoctorResult> {
 		return undefined;
 	};
 	const herdr = onPath("herdr");
+	const hc = onPath("hc");
 	for (const name of ["claude", "codex", "herdr", "hc", "jq"]) {
 		const path = onPath(name);
 		if (path) add(`path:${name}`, "ok", `${name} on PATH: ${path}`);
@@ -248,6 +306,47 @@ export async function runDoctor(toolEnv: ToolEnv): Promise<DoctorResult> {
 			undefined,
 			`add to your shell rc: export PATH=${quote(dirname(toolEnv.execPath))}:"$PATH"`,
 		);
+	if (!hc) add("core:version", "skip", "hc not on PATH; version check skipped");
+	else {
+		const answer = await askHcVersion(toolEnv, limitMs);
+		const version =
+			answer instanceof Error || answer === "timeout"
+				? undefined
+				: hcVersion(answer);
+		const compare = `run hc --version yourself and compare with ${MINIMUM_HC}`;
+		if (answer === "timeout")
+			add(
+				"core:version",
+				"gap",
+				`hc --version did not answer in ${HC_LIMIT_MS / 1000} seconds`,
+				undefined,
+				compare,
+			);
+		else if (!version)
+			add(
+				"core:version",
+				"gap",
+				`hc --version printed no version: ${
+					answer instanceof Error
+						? answer.message
+						: (firstLine(answer.stdout) ??
+							firstLine(answer.stderr) ??
+							"no output")
+				}`,
+				undefined,
+				compare,
+			);
+		else if (olderThanMinimum(version.parts))
+			add(
+				"core:version",
+				"gap",
+				`hc ${version.text} is older than ${MINIMUM_HC}, the oldest version Shepherd's herdr-core support was checked on`,
+				undefined,
+				`hc update --version ${MINIMUM_HC}\n(an install from a package manager updates through that package manager)`,
+			);
+		else
+			add("core:version", "ok", `hc ${version.text} (minimum ${MINIMUM_HC})`);
+	}
 	// The binary reads base packages from its checkout at run time (D2).
 	const base = toolEnv.packageBase ?? baseLocation();
 	const hasPackage = (() => {

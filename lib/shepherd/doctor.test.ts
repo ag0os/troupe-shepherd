@@ -14,8 +14,19 @@ const cleanups: (() => void)[] = [];
 afterEach(() => {
 	for (const cleanup of cleanups.splice(0)) cleanup();
 });
+/** What the fake answers for `hc --version`: canned output, a throw, or never. */
+type VersionAnswer =
+	| { stdout?: string; stderr?: string; exitCode?: number }
+	| { throws: string }
+	| "never";
 function fixture(
-	options: { absent?: boolean; homeName?: string; bins?: string[] } = {},
+	options: {
+		absent?: boolean;
+		homeName?: string;
+		bins?: string[];
+		version?: VersionAnswer;
+		limitMs?: number;
+	} = {},
 ) {
 	const tree = makeTree({});
 	cleanups.push(tree.cleanup);
@@ -27,11 +38,23 @@ function fixture(
 		writeFileSync(join(bin, name), "");
 		chmodSync(join(bin, name), 0o755);
 	}
+	const calls: string[][] = [];
 	const toolEnv = fakeToolEnv({
 		home,
 		env: { PATH: bin },
-		runCommand: async () => {
-			throw new Error("doctor must not run commands");
+		// The one command doctor may run; any other argv is refused.
+		runCommand: async ({ argv }) => {
+			calls.push(argv);
+			if (JSON.stringify(argv) !== JSON.stringify(["hc", "--version"]))
+				throw new Error(`doctor must not run ${argv.join(" ")}`);
+			const answer = options.version ?? { stdout: "hc 0.1.22\n" };
+			if (answer === "never") return new Promise(() => {});
+			if ("throws" in answer) throw new Error(answer.throws);
+			return {
+				exitCode: answer.exitCode ?? 0,
+				stdout: answer.stdout ?? "",
+				stderr: answer.stderr ?? "",
+			};
 		},
 	});
 	const put = (path: string, contents: string) => {
@@ -44,9 +67,9 @@ function fixture(
 		const path = relative(tree.root, toolEnv.home);
 		expect(path).not.toStartWith("..");
 		expect(path).not.toBe("");
-		return runDoctor(toolEnv);
+		return runDoctor(toolEnv, options.limitMs);
 	};
-	return { ...tree, home, bin, toolEnv, put, run };
+	return { ...tree, home, bin, toolEnv, put, run, calls };
 }
 function check(result: Awaited<ReturnType<typeof runDoctor>>, id: string) {
 	const found = result.checks.find((entry) => entry.id === id);
@@ -247,7 +270,7 @@ describe("doctor filesystem checks", () => {
 		const f = fixture();
 		complete(f);
 		const result = await f.run();
-		expect(result.totals).toEqual({ ok: 13, gap: 0, skip: 1 });
+		expect(result.totals).toEqual({ ok: 13, gap: 0, skip: 2 });
 		expect(doctorExitCode(result)).toBe(0);
 		expect(result.checks.map((entry) => entry.id)).toEqual([
 			"path:claude",
@@ -256,6 +279,7 @@ describe("doctor filesystem checks", () => {
 			"path:hc",
 			"path:jq",
 			"path:shepherd",
+			"core:version",
 			"packages:base",
 			"config:user",
 			"claude:settings",
@@ -678,5 +702,81 @@ describe("hc on PATH", () => {
 				summary:
 					"hc not on PATH; herdr-core checks skipped (Shepherd runs without it)",
 			});
+	});
+});
+
+describe("hc version", () => {
+	const withHc = (version?: VersionAnswer, limitMs?: number) =>
+		fixture({ bins: ["hc"], version, limitMs });
+	const edit = "run hc --version yourself and compare with 0.1.22";
+
+	test("ok at or above 0.1.22", async () => {
+		for (const version of ["0.1.22", "0.1.100", "0.2.0", "1.0.0"]) {
+			const f = withHc({ stdout: `hc ${version}\n` });
+			expect(check(await f.run(), "core:version")).toEqual({
+				id: "core:version",
+				status: "ok",
+				summary: `hc ${version} (minimum 0.1.22)`,
+			});
+		}
+	});
+	test("a gap below 0.1.22, compared as numbers", async () => {
+		for (const version of ["0.1.15", "0.1.9", "0.0.99"]) {
+			const f = withHc({ stdout: `hc ${version}\n` });
+			expect(check(await f.run(), "core:version")).toEqual({
+				id: "core:version",
+				status: "gap",
+				summary: `hc ${version} is older than 0.1.22, the oldest version Shepherd's herdr-core support was checked on`,
+				edit: "hc update --version 0.1.22\n(an install from a package manager updates through that package manager)",
+			});
+		}
+	});
+	test("the version line is read from stdout, else stderr", async () => {
+		const f = withHc({ stdout: "", stderr: "hc 0.1.22\n" });
+		expect(check(await f.run(), "core:version").status).toBe("ok");
+	});
+	test("a gap naming the first line when no version parses", async () => {
+		for (const [answer, shown] of [
+			[{ stdout: "herdr-core 0.1.22\nmore\n" }, "herdr-core 0.1.22"],
+			[{ stdout: "hc 0.1\n" }, "hc 0.1"],
+			[{ stderr: "hc: unknown flag\n", exitCode: 2 }, "hc: unknown flag"],
+			[{}, "no output"],
+			[{ throws: "spawn hc EACCES" }, "spawn hc EACCES"],
+		] as const) {
+			const f = withHc(answer);
+			expect(check(await f.run(), "core:version")).toEqual({
+				id: "core:version",
+				status: "gap",
+				summary: `hc --version printed no version: ${shown}`,
+				edit,
+			});
+		}
+	});
+	test("a gap when the command does not answer in time", async () => {
+		const f = withHc("never", 20);
+		expect(check(await f.run(), "core:version")).toEqual({
+			id: "core:version",
+			status: "gap",
+			summary: "hc --version did not answer in 3 seconds",
+			edit,
+		});
+	});
+	test("a skip without hc", async () => {
+		const f = fixture();
+		expect(check(await f.run(), "core:version")).toEqual({
+			id: "core:version",
+			status: "skip",
+			summary: "hc not on PATH; version check skipped",
+		});
+	});
+	test("hc --version is the only command doctor runs, and only with hc on PATH", async () => {
+		const present = withHc();
+		complete(present);
+		await present.run();
+		expect(present.calls).toEqual([["hc", "--version"]]);
+		const absent = fixture();
+		complete(absent);
+		await absent.run();
+		expect(absent.calls).toEqual([]);
 	});
 });
