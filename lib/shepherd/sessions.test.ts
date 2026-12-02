@@ -12,6 +12,7 @@ import {
 	herdrSessions,
 	latestClaudeTranscriptMtime,
 	namedSessions,
+	type Running,
 	runningSessions,
 	silentTerminals,
 } from "./sessions";
@@ -637,6 +638,12 @@ describe("herdr-core source", () => {
 				cwd: "/work/w",
 				status: "busy",
 			}),
+			".claude/sessions/4250.json": JSON.stringify({
+				pid: 4250,
+				name: "claude-twin",
+				cwd: "/work/other",
+				status: "idle",
+			}),
 		});
 		const { toolEnv } = coreCase(home, [
 			terminal("t3a", {
@@ -652,13 +659,22 @@ describe("herdr-core source", () => {
 				foreground: { argv: ["claude"], name: "2.1.334", pid: 4242 },
 			}),
 			terminal("t3d", { labels: { "shepherd.session": "label-only" } }),
+			terminal("t3e", {
+				pid: 4250,
+				labels: { "shepherd.session": "cdx-2" },
+				status: { app: "codex", state: "working" },
+				foreground: { argv: ["codex"], name: "codex", pid: 4250 },
+			}),
 		]);
 		const result = await runningSessions(
-			{ ...toolEnv, pidAlive: (pid) => pid === 4242 },
+			{ ...toolEnv, pidAlive: (pid) => pid === 4242 || pid === 4250 },
 			config(),
 		);
-		expect(result.sessions).toEqual([
-			{ name: "ws-1013", cwd: "/work/w", status: "busy", harness: "claude" },
+		expect(
+			result.core.terminals.find(({ address }) => address === "t3e")
+				?.registryName,
+		).toBe("claude-twin");
+		const codex: Running[] = [
 			{
 				name: "build-1",
 				cwd: "/work/repo",
@@ -671,11 +687,21 @@ describe("herdr-core source", () => {
 				status: "idle",
 				harness: "codex",
 			},
-		]);
-		expect(result.codex).toEqual({
-			available: true,
-			sessions: result.sessions.slice(1),
-		});
+			{
+				name: "cdx-2",
+				cwd: "/work/w",
+				status: "working",
+				harness: "codex",
+			},
+		];
+		expect(
+			result.sessions
+				.filter(({ harness }) => harness === "claude")
+				.map(({ name }) => name)
+				.sort(),
+		).toEqual(["claude-twin", "ws-1013"]);
+		expect(result.sessions.slice(2)).toEqual(codex);
+		expect(result.codex).toEqual({ available: true, sessions: codex });
 	});
 
 	test("names the registry entry whose pid is the terminal's program or its foreground", async () => {

@@ -331,6 +331,14 @@ test("a listed session whose terminal reports no status has an unchecked line of
 	expect(text).not.toContain("GONE");
 	expect(text).not.toContain("unlisted-1");
 	expect(json.workspaces[0]?.live.gone).toEqual([]);
+	const alone = statusOn(CORE, ["starting-1", "silent-1"], {
+		core,
+		codex: available(),
+	}).text;
+	expect(alone).toContain(
+		"  unchecked silent-1 (its terminal t1b reports no status)\n",
+	);
+	expect(alone).not.toContain("subagent, or unavailable session adapter");
 });
 
 test("core unavailable leaves listed Codex sessions unchecked and says why in the footer", () => {
