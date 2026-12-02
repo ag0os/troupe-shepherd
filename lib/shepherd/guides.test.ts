@@ -279,6 +279,20 @@ test("guide and failure policy explain unknown dotted key warnings", () => {
 	).toContain(sentence);
 });
 
+// The doc names the memory guide, not core, as where the frontmatter keys and types are.
+test("the design doc sends the memory format to the memory guide", () => {
+	const doc = readFileSync(
+		join(import.meta.dir, "../../docs/SHEPHERD.md"),
+		"utf8",
+	);
+	expect(doc.split("\n")).toContain(
+		"The memory frontmatter keys and the four types are in the `memory` guide (`shepherd tool guide memory`), which core has a session read before it writes a memory.",
+	);
+	expect(doc).not.toContain(
+		"Core names the memory frontmatter keys and the four types",
+	);
+});
+
 // Defaults never widen authority; the charter retains its existing grant boundary.
 test("open decision authority boundaries stay explicit", () => {
 	const core = readFileSync(join(prompts, "core.md"), "utf8");
@@ -470,6 +484,29 @@ test("text trimmed from core stays where core now points", () => {
 		"## Next session must know",
 	]);
 	const memory = GUIDES.find(({ name }) => name === "memory")?.text ?? "";
+	expect(
+		readFileSync(join(prompts, "guides/memory.md"), "utf8")
+			.split("\n")
+			.slice(2, 16),
+	).toEqual([
+		"One fact per file in `.shepherd/memories/`, with frontmatter:",
+		"",
+		"    ---",
+		"    name: short-kebab-slug",
+		"    description: one line used to judge relevance during recall",
+		"    type: user | preference | project | reference",
+		"    ---",
+		"",
+		"    The fact itself. Convert relative dates to absolute. Link related memories with [[name]].",
+		"",
+		"- user: who the user is, their role, context, recurring collaborators.",
+		"- preference: how the user wants you to work, with the why.",
+		"- project: ongoing work, goals, constraints not derivable from the files in the directory.",
+		"- reference: pointers to external resources, dashboards, tickets, machines.",
+	]);
+	expect(memory).toContain(
+		"After writing a memory, add one line to `MEMORY.md`",
+	);
 	expect(memory.split("\n")).toContain(
 		"    type: user | preference | project | reference",
 	);
