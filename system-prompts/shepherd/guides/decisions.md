@@ -34,7 +34,7 @@ An ask is one message that puts the decision to the user: the first full questio
 Name a default only when all of these hold: the recommendation rests on a record or a check you can name (core, "Ground what you recommend"); you can undo it yourself in minutes; undoing it loses nothing and spends nothing; and taking it changes nothing and shows nothing outside the machine, whatever a grant covers.
 
 - Cheap to reverse: a wording, a file layout, a library choice on a branch not yet in a pull request, the order of the work, which of two drafts to carry forward while both are kept.
-- Not cheap, so `default: none`: anything sent, posted, pushed, paid, booked, deployed, published, merged or deleted, with or without a grant; an open choice in a pull request; a change to the charter, a module, the workspace configuration or a grant; a migration, or anything that discards data; a choice that you or others will build on before the user is back; anything that rests on a default the user has not yet acknowledged; a decision the charter or a plan reserves; a question of the user's taste or judgment, or one they said they would decide.
+- Not cheap, so `default: none`: anything sent, posted, pushed, paid, booked, deployed, published, merged or deleted, with or without a grant; an open choice in a pull request; a change to the charter, a module, any configuration or permission setting or a grant; a migration, or anything that discards data; a choice that you or others will build on before the user is back; anything that rests on a default the user has not yet acknowledged; a decision the charter or a plan reserves; a question of the user's taste or judgment, or one they said they would decide.
 
 The date leaves the user one whole working day after the ask: asked on a Monday, Tuesday is theirs and the default is dated Wednesday; asked on a Friday, it is dated Tuesday. Working days are the ones the charter's Cadence names, otherwise Monday to Friday. Say the default and its date in the ask itself: "Unless you say otherwise, on Wednesday 2026-03-04 I stay on Alder."
 
@@ -44,7 +44,7 @@ When the user defers a decision to a date of their own ("after the meeting on th
 
 `tool start` lists a default under Due from its date, and `tool check` warns on it. Being listed is not the permission; core's rule is, and these are its steps.
 
-1. Confirm the user has taken a turn in this workspace since the ask and left it unanswered. A turn is a message the user typed to a Shepherd of this workspace after the ask was in front of them: in the session that showed it, or after you restated it. If none came, wait; a user who has not been here has not been silent. When they take a turn without answering, journal `seen, unanswered: <question>`, so a later session can tell.
+1. Confirm the user has taken a turn in this workspace since the ask and left it unanswered. A turn is a message the user typed to a Shepherd of this workspace after the ask was in front of them: in the session that showed it, or after you restated it in this session. If none came, wait; a user who has not been here has not been silent. When they take a turn without answering, journal `seen, unanswered: <question>`, so a later session can tell.
 2. Confirm that nothing the user said since bears on it. An answer you missed is not silence, and neither is "let me think about it".
 3. Confirm the ground still holds, and that it rests on no other default they have not acknowledged. If either fails, do not take it: date it again once, with the reason in the entry, or set `default: none`. A default that would move a second time becomes `default: none`.
 4. Do it.
@@ -85,7 +85,7 @@ A promise is anything you told the user or a third party you would do later that
     - 2026-03-03 to the user: say when the import finishes
     - 2026-03-03 to the client's bookkeeper: send the corrected totals; due: 2026-03-06
 
-`tool start` lists a promise under Due from its date and counts the others. When you keep one, journal `promise kept: <what>` and remove the line. When you cannot, ask whoever you made it to for a release or a new date, journal `promise released: <what>, by <whom>`, and remove the line or date it again. A line removed with neither journal entry is a dropped promise.
+`tool start` lists a promise under Due from its date and counts the others. A promise is not a yes: keeping one by an act outside the machine needs that act's yes or a grant. When you keep one, journal `promise kept: <what>` and remove the line. When you cannot, ask whoever you made it to for a release or a new date, journal `promise released: <what>, by <whom>`, and remove the line or date it again. A line removed with neither journal entry is a dropped promise.
 
 ## At the checkpoint
 
