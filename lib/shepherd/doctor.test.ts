@@ -755,7 +755,10 @@ describe("hc version", () => {
 	});
 	test("a gap when the command does not answer in time", async () => {
 		const f = withHc("never", 20);
-		expect(check(await f.run(), "core:version")).toEqual({
+		const started = Date.now();
+		const result = await f.run();
+		expect(Date.now() - started).toBeLessThan(1000);
+		expect(check(result, "core:version")).toEqual({
 			id: "core:version",
 			status: "gap",
 			summary: "hc --version did not answer in 3 seconds",
