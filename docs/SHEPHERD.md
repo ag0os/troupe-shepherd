@@ -131,7 +131,7 @@ The closed predicate vocabulary is:
 | `enclosing-modules` | Boolean matching whether the nearest enclosing workspace publishes at least one integration file. |
 | `has-children` | Boolean matching whether the existing child walk finds a workspace. |
 | `charter-declares` | Selectable identifier requested by the charter, directly or through a named provider of that slot. |
-| `host` | `tui` or `core`, matching the terminal host the launcher detected; a session outside both matches neither. Not allowed in a package. |
+| `host` | `tui` or `core`, matching the terminal host the launcher detected; a session outside both matches neither. Not allowed in a package. Not allowed beside `provides`: a host module takes part in no slot, and its name is reserved as a slot on every host. |
 
 Multiple predicates combine with AND. A false boolean requires the fact to be false. Publication is measured before filtering: an ineligible inherited module still makes `nested` eligible. The header can therefore list `nested` under `Gated modules loaded:` while saying `inherited integrations: none`.
 

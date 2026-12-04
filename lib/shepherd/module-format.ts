@@ -288,6 +288,14 @@ export function parseModule(
 						);
 					else if (value !== "tui" && value !== "core")
 						invalid("applies-when.host", "must be tui or core");
+					// A host module takes part in no slot, so a slot's
+					// providers, and a package's selection, are the same on
+					// every host.
+					else if ("provides" in data)
+						invalid(
+							"applies-when.host",
+							"not allowed beside provides: a slot is filled the same way on every terminal host",
+						);
 				} else invalid(`applies-when.${key}`, "unknown key");
 			}
 	}

@@ -291,3 +291,82 @@ test("a host module's name is a reserved slot on every host, and package selecti
 	expect(access("squat", "ws")).toBe("refused");
 	expect(access("mail", "plain")).toBe("selected");
 });
+
+// The reserve holds on every layer: a workspace's or an enclosing
+// workspace's module that carries `applies-when.host` reserves its name as a
+// slot on every host, loaded there or not, and package selection agrees.
+test("a local host module's name is a reserved slot on every host, and package selection agrees", () => {
+	const tree = makeTree({
+		"base/post/MODULE.md": packageText(
+			"post",
+			"provides: mail\ndefault: true\n",
+			"POST BODY\n",
+		).replace("charter-declares: post", "charter-declares: mail"),
+		"ws/.shepherd/charter.md": "Modules: mail\n",
+		"ws/.shepherd/integrations/mail.md": moduleText(
+			"mail",
+			"applies-when:\n  host: tui\n",
+		),
+	});
+	cleanups.push(tree.cleanup);
+	const locations: PackageLocation[] = [
+		{ dir: join(tree.root, "base"), layer: "builtin" },
+	];
+	const post = join(tree.root, "base/post/MODULE.md");
+	for (const host of ["tui", "core", "none"] as const) {
+		const r = resolveModules(
+			moduleCatalog(join(tree.root, "ws"), undefined, false, locations, host),
+		);
+		expect(r.problems.map((p) => `${p.file}: ${p.code}: ${p.message}`)).toEqual(
+			[
+				`charter.md: module-slot-conflict: slot "mail": takes the name of module mail; candidates: ${post}; no provider loaded`,
+			],
+		);
+		expect(r.selected.some((m) => m.package)).toBe(false);
+		expect(r.selected.some((m) => m.name === "mail.md")).toBe(host === "tui");
+	}
+	expect(
+		packageAccess("post", join(tree.root, "ws"), "tools", "ws", () => locations)
+			.kind,
+	).toBe("refused");
+});
+
+// No host module takes part in a slot: a local provider that carries
+// `applies-when.host` is a schema problem, so the slot's default is the same
+// on every host and package selection agrees.
+test("a host predicate beside provides fills a slot the same way on every host", () => {
+	const tree = makeTree({
+		"base/pkgterm/MODULE.md": packageText(
+			"pkgterm",
+			"provides: term\ndefault: true\n",
+			"PKGTERM BODY\n",
+		).replace("charter-declares: pkgterm", "charter-declares: term"),
+		"ws/.shepherd/charter.md": "Modules: term\n",
+		"ws/.shepherd/integrations/tuiterm.md": moduleText(
+			"tuiterm",
+			"provides: term\ndefault: true\napplies-when:\n  host: tui\n",
+		),
+	});
+	cleanups.push(tree.cleanup);
+	const locations: PackageLocation[] = [
+		{ dir: join(tree.root, "base"), layer: "builtin" },
+	];
+	for (const host of ["tui", "core", "none"] as const) {
+		const r = resolveModules(
+			moduleCatalog(join(tree.root, "ws"), undefined, false, locations, host),
+		);
+		expect(r.problems.map((p) => `${p.code}: ${p.message}`)).toEqual([
+			"module-schema: applies-when.host: not allowed beside provides: a slot is filled the same way on every terminal host; stripped body loaded ungated",
+		]);
+		expect(r.selected.map((m) => m.package?.name)).toContain("pkgterm");
+	}
+	expect(
+		packageAccess(
+			"pkgterm",
+			join(tree.root, "ws"),
+			"tools",
+			"ws",
+			() => locations,
+		).kind,
+	).toBe("selected");
+});

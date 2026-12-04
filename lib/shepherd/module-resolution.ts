@@ -109,8 +109,9 @@ function workspaceModules(
  * the workspace's own integrations. `published` counts enclosing packages
  * as well as enclosing integrations. `host` is the terminal host the caller
  * detected, which `applies-when.host` is matched against; package selection
- * passes none, which it may, since no package can use that predicate and a
- * host module's name is reserved as a slot on every host.
+ * passes none, which it may: no package can use that predicate, no module
+ * that uses it can provide a slot, and the name of every module that uses it
+ * is reserved as a slot on every host.
  */
 export function moduleCatalog(
 	cwd: string,
@@ -242,16 +243,16 @@ export function resolveModules(
 		// A slot may not take the name of a module that loads, or its
 		// provider would ride in on that module's token. The module stays
 		// only when it is eligible without this slot's provider names. A
-		// built-in that carries `applies-when.host` reserves its name on
-		// every host, loaded or not, so package selection, which resolves
-		// with no host, refuses the slot exactly where a launch would.
+		// module that carries `applies-when.host`, from any layer, reserves
+		// its name on every host, loaded or not, so package selection, which
+		// resolves with no host, refuses the slot exactly where a launch
+		// would. Such a module provides nothing (the schema refuses `host`
+		// beside `provides`), so no slot's providers depend on the host.
 		const namesake = [...chosen].filter(
 			(m) => !m.metadata?.provides && m.metadata?.name === slot,
 		);
 		const reserved = candidates.some(
 			(m) =>
-				m.layer === "builtin" &&
-				!m.package &&
 				m.metadata?.["applies-when"]?.host !== undefined &&
 				m.metadata.name === slot,
 		);
