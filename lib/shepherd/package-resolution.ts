@@ -50,6 +50,7 @@ export const RESERVED_PACKAGE_NAMES = new Set([
 	"charter",
 	"decisions",
 	"handoff",
+	"herdr-core-handoff",
 	"memory",
 	"tools",
 ]);

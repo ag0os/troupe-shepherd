@@ -7,6 +7,9 @@ import decisions from "../../system-prompts/shepherd/guides/decisions.md" with {
 import handoff from "../../system-prompts/shepherd/guides/handoff.md" with {
 	type: "text",
 };
+import herdrCoreHandoff from "../../system-prompts/shepherd/guides/herdr-core-handoff.md" with {
+	type: "text",
+};
 import memory from "../../system-prompts/shepherd/guides/memory.md" with {
 	type: "text",
 };
@@ -68,6 +71,11 @@ export const GUIDES = [
 		purpose:
 			"the handoff steps, what mid-flight means and what the user is told",
 		text: handoff,
+	},
+	{
+		name: "herdr-core-handoff",
+		purpose: "the handoff's verify, release and close on herdr-core",
+		text: herdrCoreHandoff,
 	},
 	{
 		name: "memory",
