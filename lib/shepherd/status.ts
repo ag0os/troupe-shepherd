@@ -6,6 +6,7 @@ import { updatedName } from "./query-items";
 import { sessionPrefixFor } from "./session-name";
 import { type Drift, sessionView } from "./session-view";
 import {
+	coreEvidence,
 	type Running,
 	type RunningSessionsResult,
 	silentTerminals,
@@ -143,6 +144,7 @@ export function liveReports(
 		return best?.workspace;
 	};
 	const silent = silentTerminals(running.core);
+	const core = coreEvidence(running.host, running.core);
 	const byWorkspace = new Map<string, LiveReport>();
 	for (const workspace of workspaces) {
 		const text = texts.get(workspace.name) ?? "";
@@ -168,6 +170,7 @@ export function liveReports(
 					owner: (cwd) => owner(cwd) === workspace,
 				},
 				silentTerminals: silent,
+				core,
 			});
 		byWorkspace.set(workspace.name, {
 			shepherd: running.sessions.filter((session) =>

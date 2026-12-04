@@ -1,4 +1,4 @@
-import type { AdapterResult, Running } from "./sessions";
+import type { AdapterResult, CoreEvidence, Running } from "./sessions";
 import type { ListedSession, UncheckedSession } from "./status-parse";
 import { ownsDirectory } from "./tree";
 
@@ -33,6 +33,12 @@ export type SessionViewInput = {
 	 * unless running.
 	 */
 	silentTerminals?: ReadonlyMap<string, string>;
+	/**
+	 * Given where Codex is read through herdr-core. Unavailable, a listed name
+	 * that is not running is unchecked with core's reason; available, a listed
+	 * Codex name that is not running is gone only when it is `ended`.
+	 */
+	core?: CoreEvidence;
 };
 
 export type SessionView = {
@@ -52,9 +58,17 @@ function silentReason(address: string): string {
 	return `its terminal ${address} reports no status`;
 }
 
+/** Why a listed Codex session that core shows no end of is unchecked. */
+export const NO_CORE_TERMINAL = "no terminal of this core shows it running";
+
 /** Whether an unchecked reason is a silent terminal's. */
 export function isSilentReason(reason: string): boolean {
 	return /^its terminal \S+ reports no status$/.test(reason);
+}
+
+/** Whether an unchecked reason names one session's own evidence, not a source's. */
+export function isOwnReason(reason: string): boolean {
+	return isSilentReason(reason) || reason === NO_CORE_TERMINAL;
 }
 
 /** Classify one workspace's listed and running sessions and name any drift. */
@@ -70,9 +84,14 @@ export function sessionView(input: SessionViewInput): SessionView {
 		const source = sources[session.codex ? "codex" : "claude"];
 		if (!source) return NOT_READ;
 		if (!source.available) return source.reason ?? NOT_READ;
+		if (runningNames.has(session.name)) return undefined;
 		const terminal = input.silentTerminals?.get(session.name);
-		return terminal !== undefined && !runningNames.has(session.name)
-			? silentReason(terminal)
+		if (terminal !== undefined) return silentReason(terminal);
+		const core = input.core;
+		if (core === undefined) return undefined;
+		if (!core.available) return core.reason;
+		return session.codex && !core.ended.has(session.name)
+			? NO_CORE_TERMINAL
 			: undefined;
 	};
 	const checked = active.filter((session) => !unavailable(session));

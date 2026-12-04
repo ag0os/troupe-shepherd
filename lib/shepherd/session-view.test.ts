@@ -177,4 +177,45 @@ describe("sessionView", () => {
 			"not inside Herdr",
 		]);
 	});
+
+	test("with core's evidence a Codex name not running is gone only when it is ended", () => {
+		const result = view({
+			listed: [
+				listed("forge-cdx-1", { codex: true }),
+				listed("forge-cdx-2", { codex: true }),
+				listed("forge-cdx-3", { codex: true }),
+				listed("forge-build-1"),
+			],
+			running: [{ ...running("forge-cdx-3"), harness: "codex" }],
+			sources: { claude: { available: true }, codex: { available: true } },
+			core: { available: true, ended: new Set(["forge-cdx-2"]) },
+		});
+		expect(result.ok).toEqual(["forge-cdx-3"]);
+		expect(result.gone.map(({ name }) => name)).toEqual([
+			"forge-cdx-2",
+			"forge-build-1",
+		]);
+		expect(result.unchecked.map(({ name, reason }) => [name, reason])).toEqual([
+			["forge-cdx-1", "no terminal of this core shows it running"],
+		]);
+		expect(result.drift.map(({ code, name }) => [code, name])).toEqual([
+			["session-gone", "forge-cdx-2"],
+			["session-gone", "forge-build-1"],
+		]);
+	});
+
+	test("with core unavailable a Claude name not running takes core's reason", () => {
+		const reason = "terminal.list failed: a record has no address";
+		const result = view({
+			listed: [listed("forge-build-1"), listed("forge-build-2")],
+			running: [running("forge-build-2")],
+			core: { available: false, reason },
+		});
+		expect(result.ok).toEqual(["forge-build-2"]);
+		expect(result.gone).toEqual([]);
+		expect(result.drift).toEqual([]);
+		expect(result.unchecked.map(({ name, reason }) => [name, reason])).toEqual([
+			["forge-build-1", reason],
+		]);
+	});
 });

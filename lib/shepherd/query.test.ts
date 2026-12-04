@@ -1915,6 +1915,79 @@ describe("tool query sessions on herdr-core", () => {
 		}
 	});
 
+	test("with core's list unread a listed Claude name that is not running gives no session-gone", async () => {
+		const fixture = sessionsTree({
+			"root/a/.shepherd/CURRENT.md":
+				"## Live sessions\n- ws-build-1: delegate\n- ws-cdx-1: Codex delegate\n",
+		});
+		fixture.register([{ pid: 301, name: "b-1013", cwd: fixture.b }]);
+		for (const options of [
+			{
+				parentPid: async () => {
+					throw new Error("operation not permitted");
+				},
+			},
+			{
+				list: async () => {
+					throw new Error("scratch: the reply is too long");
+				},
+			},
+		]) {
+			const { env } = coreEnv(fixture, fixture.a, [], {
+				...options,
+				alive: [301],
+			});
+			const { json } = await query(["sessions"], env);
+			expect(json.core.available).toBeFalse();
+			expect(json.drift).toEqual([]);
+		}
+	});
+
+	test("a parent that is a wrapper shell reports no status, a bare one holds a shell", async () => {
+		const fixture = sessionsTree();
+		const child = (address: string, parent: string) =>
+			coreTerminal(address, {
+				cwd: fixture.a,
+				parent,
+				labels: { "shepherd.session": `ws-${address}` },
+				status: { app: "codex", state: "idle" },
+			});
+		const { env } = coreEnv(fixture, fixture.a, [
+			coreTerminal("p1", {
+				foreground: {
+					argv: ["sh", "-c", "cd . ; codex --no-daemon 'Say ready.'"],
+					name: "bash",
+					pid: 71000,
+				},
+			}),
+			coreTerminal("p2"),
+			child("c1", "p1"),
+			child("c2", "p2"),
+		]);
+		const { json } = await query(["sessions"], env);
+		expect(
+			json.core.terminals.map(
+				({
+					address,
+					parentState,
+				}: {
+					address: string;
+					parentState: string | null;
+				}) => [address, parentState],
+			),
+		).toEqual([
+			["c1", "unknown"],
+			["c2", "shell"],
+		]);
+		const { text } = await runTool(["query", "sessions"], {}, env);
+		expect(
+			text
+				.split("\n")
+				.filter((line) => line.startsWith("core codex"))
+				.map((line) => line.split("(unlisted, prefix)")[1]),
+		).toEqual([" (parent p1 reports no status)", " (parent p2 holds a shell)"]);
+	});
+
 	test("with no host both host lines are unavailable and each adds a problem", async () => {
 		const fixture = sessionsTree();
 		fixture.register([{ ...SHEPHERD, cwd: fixture.a }]);

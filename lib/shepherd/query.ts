@@ -46,6 +46,7 @@ import {
 	codexIndex,
 	codexThroughCore,
 	coreCodex,
+	coreEvidence,
 	coreInventory,
 	coreOutside,
 	type HerdrResult,
@@ -720,6 +721,7 @@ function sessionsFrom(
 						read.status === "ok" ? (read.checkpoint.session ?? null) : null,
 					updatedName: updatedName(currentText),
 					silentTerminals: silentTerminals(core),
+					core: coreEvidence(host, core),
 				}).drift;
 
 	const marks = (name: string | null) => {

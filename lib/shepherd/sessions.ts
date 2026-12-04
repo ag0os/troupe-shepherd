@@ -682,6 +682,33 @@ export function silentTerminals(core: CoreResult): Map<string, string> {
 	return names;
 }
 
+/**
+ * What core's terminals say of listed names, where Codex is read through
+ * herdr-core: `ended` names each session with a terminal under its label that
+ * has finished or holds a shell, and none that holds `unknown` or `agent`.
+ */
+export type CoreEvidence =
+	| { available: true; ended: ReadonlySet<string> }
+	| { available: false; reason: string };
+
+/** Core's evidence for `sessionView`, or undefined where Codex is not read through core. */
+export function coreEvidence(
+	host: Host,
+	core: CoreResult,
+): CoreEvidence | undefined {
+	if (!codexThroughCore(host)) return undefined;
+	if (!core.available) return { available: false, reason: core.reason };
+	const ended = new Set<string>();
+	const open = new Set<string>();
+	for (const { session, holds } of core.terminals) {
+		if (session === null) continue;
+		if (holds === "finished" || holds === "shell") ended.add(session);
+		else open.add(session);
+	}
+	for (const session of open) ended.delete(session);
+	return { available: true, ended };
+}
+
 /** Core's availability for a host that is not core, or a failed proof. */
 export function coreOutside(host: Host): CoreResult {
 	return failed(host.kind === "none" && host.reason ? host.reason : NOT_CORE);

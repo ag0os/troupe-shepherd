@@ -4,7 +4,7 @@ import type { Config } from "./config";
 import { recordFreshness } from "./freshness";
 import type { Host } from "./host";
 import { statusItems } from "./query-items";
-import { isSilentReason } from "./session-view";
+import { isOwnReason } from "./session-view";
 import {
 	type AdapterResult,
 	type CoreResult,
@@ -157,13 +157,11 @@ function liveLines(
 			`  UNLISTED  ${session.name} is running (${session.status}, ${homePath(session.cwd, home)}) but no CURRENT lists it`,
 		);
 	}
-	const silent = live.unchecked.filter(({ reason }) => isSilentReason(reason));
-	for (const session of silent) {
+	const own = live.unchecked.filter(({ reason }) => isOwnReason(reason));
+	for (const session of own) {
 		lines.push(`  unchecked ${session.name} (${session.reason})`);
 	}
-	const unchecked = live.unchecked.filter(
-		(session) => !silent.includes(session),
-	);
+	const unchecked = live.unchecked.filter((session) => !own.includes(session));
 	if (unchecked.length) {
 		lines.push(
 			`  unchecked ${unchecked.map((session) => session.name).join(", ")} (subagent, or unavailable session adapter: can't be checked)`,
