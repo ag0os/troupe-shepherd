@@ -1059,6 +1059,54 @@ describe("herdr-core source", () => {
 		]);
 	});
 
+	test("a labelled Codex terminal is Running at idle before its first turn and at done or idle after one", async () => {
+		const home = fixture({});
+		const codex = (address: string, state: string, turn: number) =>
+			terminal(address, {
+				labels: { "shepherd.session": `cdx-${address}` },
+				reported: true,
+				turn,
+				status: { app: "codex", state },
+				foreground: { argv: ["codex"], name: "codex", pid: 71000 },
+			});
+		const { toolEnv } = coreCase(home, [
+			codex("t4a", "idle", 0),
+			codex("t4b", "done", 1),
+			codex("t4c", "idle", 1),
+		]);
+		const { sessions } = await runningSessions(toolEnv, config());
+		expect(sessions.map(({ name, status }) => [name, status])).toEqual([
+			["cdx-t4a", "idle"],
+			["cdx-t4b", "done"],
+			["cdx-t4c", "idle"],
+		]);
+	});
+
+	test("a live record with no foreground or no pid, and no status, holds unknown", async () => {
+		const home = fixture({});
+		const label = (name: string) => ({ "shepherd.session": name });
+		const { foreground: _, ...noForeground } = terminal("t5a", {
+			labels: label("starting-1"),
+		});
+		const { toolEnv } = coreCase(home, [
+			noForeground,
+			terminal("t5b", { pid: null, labels: label("lost-1") }),
+			terminal("t5c", {
+				pid: null,
+				labels: label("lost-2"),
+				foreground: { argv: ["/bin/zsh", "-l"], name: "zsh", pid: null },
+			}),
+		]);
+		const { core } = await runningSessions(toolEnv, config());
+		expect(
+			core.terminals.map(({ address, holds }) => [address, holds]),
+		).toEqual([
+			["t5a", "unknown"],
+			["t5b", "unknown"],
+			["t5c", "unknown"],
+		]);
+	});
+
 	test("silentTerminals names each session whose first such terminal reports no status", async () => {
 		const home = fixture({});
 		const label = (name: string) => ({ "shepherd.session": name });
