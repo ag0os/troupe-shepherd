@@ -3034,21 +3034,30 @@ describe("the resume notice inside a host", () => {
 			],
 		] as const;
 
+	// On core a Codex launch also prints the Codex line, after the notice.
 	test("a resume and a fork print the line once, a new launch none", async () => {
 		const { cwd } = build("plain");
 		for (const [env, seams, host] of hosts()) {
+			const codexLine = (argv: readonly string[]) =>
+				argv.includes("codex") && "HC_TERMINAL_ID" in env
+					? `${CODEX_ON_CORE}\n`
+					: "";
 			for (const argv of RESUMES) {
 				const run = await execute(argv, cwd, {}, hostExtension(env, seams));
 				expect(run).toMatchObject({
 					code: 0,
-					stdout: `${notice(host)}\n`,
+					stdout: `${notice(host)}\n${codexLine(argv)}`,
 					stderr: "",
 				});
 				expect(run.records).toHaveLength(1);
 			}
 			for (const argv of [["hello"], ["--backend", "codex", "hello"]]) {
 				const run = await execute(argv, cwd, {}, hostExtension(env, seams));
-				expect(run).toMatchObject({ code: 0, stdout: "", stderr: "" });
+				expect(run).toMatchObject({
+					code: 0,
+					stdout: codexLine(argv),
+					stderr: "",
+				});
 			}
 		}
 	});
@@ -3180,6 +3189,151 @@ describe("the resume notice inside a host", () => {
 			expect(inside.stderr).toBe(outside.stderr);
 		}
 		expect(outside.direct).toEqual([]);
+	});
+});
+
+const CODEX_ON_CORE =
+	"shepherd: a Codex Shepherd on herdr-core is not supported in this version: shepherd tool will report no terminal host from its shell";
+
+// An interactive Codex launch in a core terminal prints one line before the
+// harness starts, with or without --no-daemon, and the launch goes on. Claude
+// on core, Codex on the TUI or outside both hosts, print mode and a preview
+// print none.
+describe("the Codex line on core", () => {
+	const core = () => ({
+		HC_TERMINAL_ID: "t7",
+		HC_TERMINAL_SOCKET: socketPath(),
+	});
+
+	test("a Codex launch on core prints the line and starts the harness", async () => {
+		const { cwd } = build("plain");
+		for (const argv of [
+			["--backend", "codex", "hello"],
+			["--backend", "codex", "hello", "--", "--no-daemon"],
+		]) {
+			const run = await execute(
+				argv,
+				cwd,
+				{},
+				hostExtension(core(), proofSeams(process.pid)),
+			);
+			expect(run).toMatchObject({
+				code: 0,
+				stdout: `${CODEX_ON_CORE}\n`,
+				stderr: "",
+			});
+			expect(run.records).toHaveLength(1);
+		}
+	});
+
+	test("Claude on core, and Codex on the TUI, outside both hosts or after a failed proof, print no line", async () => {
+		const { cwd } = build("plain");
+		for (const [backend, env, seams] of [
+			["claude", core(), proofSeams(process.pid)],
+			["codex", TUI_ENV, refuseSeams()],
+			["codex", {}, refuseSeams()],
+			["codex", core(), rejectingSeams()],
+		] as const) {
+			const run = await execute(
+				["--backend", backend, "hello"],
+				cwd,
+				{},
+				hostExtension(env, seams),
+			);
+			expect(run).toMatchObject({ code: 0, stdout: "", stderr: "" });
+			expect(run.records).toHaveLength(1);
+		}
+	});
+
+	test("a Codex resume on core prints the notice, then the line", async () => {
+		const { cwd } = buildFrom({
+			cwd: "fallback",
+			files: {
+				"fallback/.shepherd/charter.md": "# Charter\n",
+				"fallback/.shepherd/config.json": JSON.stringify({
+					sessionPrefix: "bad prefix",
+				}),
+			},
+		});
+		const warning = `shepherd: ${join(cwd, ".shepherd", "config.json")}: sessionPrefix: must start with a letter and contain only letters, digits, and hyphens`;
+		const run = await execute(
+			["--backend", "codex", "--", "resume", "id"],
+			cwd,
+			{},
+			hostExtension(core(), proofSeams(process.pid)),
+		);
+		expect(run).toMatchObject({
+			code: 0,
+			stdout: `${warning}\nshepherd: terminal host: herdr-core, terminal t7; a resumed or forked conversation keeps the system prompt of its first launch, so if that launch was in another host, start a fresh conversation here\n${CODEX_ON_CORE}\n`,
+			stderr: "",
+		});
+		expect(run.records).toHaveLength(1);
+	});
+
+	test("print mode prints no line on either stream", async () => {
+		const { cwd } = build("plain");
+		const printed = async (env: Record<string, string>, seams: Seams) => {
+			const direct: string[] = [];
+			const spy = spyOn(process.stderr, "write").mockImplementation((chunk) => {
+				direct.push(String(chunk));
+				return true;
+			});
+			try {
+				const run = await execute(
+					[
+						"--backend",
+						"codex",
+						"--print",
+						"summary",
+						"--",
+						"--skip-git-repo-check",
+					],
+					cwd,
+					{},
+					hostExtension(env, seams),
+				);
+				return { ...run, direct };
+			} finally {
+				spy.mockRestore();
+			}
+		};
+		const outside = await printed({}, refuseSeams());
+		const inside = await printed(core(), proofSeams(process.pid));
+		expect(inside.code).toBe(0);
+		expect(inside.records).toHaveLength(1);
+		expect(inside.direct).toEqual([]);
+		expect(inside.stdout).toBe(outside.stdout);
+		expect(inside.stderr).toBe(outside.stderr);
+		expect(`${inside.stdout}${inside.stderr}`).not.toContain(CODEX_ON_CORE);
+	});
+
+	// A preview starts nothing: its prepare carries no line, the launch's does.
+	test("a preview's prepare carries no line, the launch's does", async () => {
+		const { cwd } = build("plain");
+		for (const isPreview of [true, false]) {
+			const ctx = context("codex", cwd, {
+				args: ["hello"],
+				preview: isPreview,
+			});
+			const result = await shepherd.prepare(ctx, {
+				...testToolEnv(ctx),
+				env: core(),
+				...proofSeams(process.pid),
+			});
+			const messages =
+				"beforeRunMessages" in result ? result.beforeRunMessages : undefined;
+			expect(messages ?? []).toEqual(isPreview ? [] : [CODEX_ON_CORE]);
+		}
+		const envelope = await preview(
+			["--backend", "codex"],
+			cwd,
+			hostExtension(core(), proofSeams(process.pid)),
+		);
+		expect({ code: envelope.code, stderr: envelope.stderr }).toEqual({
+			code: 0,
+			stderr: "",
+		});
+		expect(envelope.text).not.toContain(CODEX_ON_CORE);
 	});
 });
 

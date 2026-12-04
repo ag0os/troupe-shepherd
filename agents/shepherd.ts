@@ -37,7 +37,9 @@
  * host comes from the variables alone, synchronously, unless `HC_TERMINAL_ID`
  * asks for the core proof, which `prepare` then awaits. A resume or fork
  * inside a host prints one line saying the conversation keeps its first
- * prompt (docs/SHEPHERD.md, "Terminal host"). The built-in layers are text imports rather
+ * prompt (docs/SHEPHERD.md, "Terminal host"), and an interactive Codex launch in
+ * a core terminal prints one line saying that combination is not supported.
+ * The built-in layers are text imports rather
  * than declared includes so the prompt stays byte-identical to the legacy
  * launcher's: includes are trimmed before joining, these are not. The launch
  * directory is the framework's working directory, so `--cwd`, `--show-prompt`,
@@ -114,6 +116,15 @@ function configProblemLine(problem: ConfigProblem): string {
 function resumeNotice(host: Host): string {
 	return `shepherd: terminal host: ${terminalHostText(host)}; a resumed or forked conversation keeps the system prompt of its first launch, so if that launch was in another host, start a fresh conversation here`;
 }
+
+/**
+ * The line an interactive Codex launch in a core terminal prints before the
+ * harness starts: Codex's sandbox refuses the `ps` the core proof walks with,
+ * so the tools a Codex Shepherd runs from its shell find no host. It does not
+ * block the launch.
+ */
+const CODEX_ON_CORE =
+	"shepherd: a Codex Shepherd on herdr-core is not supported in this version: shepherd tool will report no terminal host from its shell";
 
 /** The rule that lets a Claude session in a core terminal run `hc`. */
 const CORE_RULE = "Bash(hc:*)";
@@ -399,11 +410,16 @@ export function prepare(
 				: undefined;
 		if (notice !== undefined && ctx.mode === "print")
 			process.stderr.write(`${notice}\n`);
+		// Interactive launches only, after config warnings and the notice: a
+		// preview starts nothing, and print mode has no such line.
+		const codexOnCore =
+			ctx.backend === "codex" && host.kind === "core" && !ctx.preview;
 		const beforeRunMessages =
 			ctx.mode === "interactive"
 				? [
 						...configProblems.workspace.map(configProblemLine),
 						...(notice === undefined ? [] : [notice]),
+						...(codexOnCore ? [CODEX_ON_CORE] : []),
 					]
 				: [];
 
