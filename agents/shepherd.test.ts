@@ -2978,8 +2978,9 @@ describe("the hc rule", () => {
 		cwd: string,
 		env: Record<string, string>,
 		seams: Seams,
+		overrides: Partial<PrepareContext> = {},
 	) {
-		const ctx = context(backend, cwd);
+		const ctx = context(backend, cwd, overrides);
 		return await shepherd.prepare(ctx, { ...testToolEnv(ctx), env, ...seams });
 	}
 
@@ -3007,6 +3008,11 @@ describe("the hc rule", () => {
 			[TUI_ENV, refuseSeams()],
 			[{}, refuseSeams()],
 			[core(), rejectingSeams()],
+			[{ ...TUI_ENV, ...core() }, refuseSeams()],
+			[
+				{ ...TUI_ENV, TERM_PROGRAM: "ghostty", ...core() },
+				proofSeams(process.pid, undefined, "finished"),
+			],
 		] as const) {
 			expect(await prepared("claude", plain, env, seams)).not.toHaveProperty(
 				"extraAllowRules",
@@ -3022,6 +3028,30 @@ describe("the hc rule", () => {
 			expect(settingsOf(argv)).toEqual({
 				permissions: { allow: STATIC_RULES },
 			});
+		}
+	});
+
+	// As built today: neither print mode nor a resume changes the rule. A
+	// conversation first launched elsewhere and resumed on core gets it too.
+	test("in print mode and at a resume or continue Claude gets the hc rule on core and none outside it", async () => {
+		const { plain } = workspaces();
+		for (const overrides of [
+			{ mode: "print", args: ["summary"], preview: false },
+			{ passthrough: ["--resume", "x"], preview: false },
+			{ passthrough: ["--continue"], preview: false },
+		] as const) {
+			expect(
+				await prepared(
+					"claude",
+					plain,
+					core(),
+					proofSeams(process.pid),
+					overrides,
+				),
+			).toMatchObject({ extraAllowRules: { rules: ["Bash(hc:*)"] } });
+			expect(
+				await prepared("claude", plain, {}, refuseSeams(), overrides),
+			).not.toHaveProperty("extraAllowRules");
 		}
 	});
 
@@ -3251,6 +3281,12 @@ describe("the Codex line on core", () => {
 			["codex", TUI_ENV, refuseSeams()],
 			["codex", {}, refuseSeams()],
 			["codex", core(), rejectingSeams()],
+			["codex", { ...TUI_ENV, ...core() }, refuseSeams()],
+			[
+				"codex",
+				{ ...TUI_ENV, TERM_PROGRAM: "ghostty", ...core() },
+				proofSeams(process.pid, undefined, "finished"),
+			],
 		] as const) {
 			const run = await execute(
 				["--backend", backend, "hello"],
