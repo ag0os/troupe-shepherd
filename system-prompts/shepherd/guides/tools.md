@@ -1,6 +1,6 @@
 # Guide: tool traps (Claude Code 2.1, Codex CLI 0.159, as of 2026-10-06)
 
-Each tool's own help is the authority on syntax; these are the traps it does not mention. Herdr's are in the Herdr module of your prompt. A root workspace's `shared/tools.md` adds what its machine and accounts taught.
+Each tool's own help is the authority on syntax; these are the traps it does not mention. Herdr's are in the Herdr module of your prompt, when your prompt has one. A root workspace's `shared/tools.md` adds what its machine and accounts taught.
 
 ## Claude Code delegates
 

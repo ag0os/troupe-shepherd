@@ -59,6 +59,7 @@ One module loads into every Shepherd and checks its own availability at run time
 | Module | For | Loaded when |
 |--------|-----|-------------|
 | `herdr.md` | Running commands and agents in Herdr panes | the launcher finds the session in a Herdr TUI pane (header: `Terminal host: Herdr (TUI)`) |
+| `herdr-core.md` | Running commands and agents in herdr-core terminals | the launcher finds the session in a core terminal (header: `Terminal host: herdr-core`) |
 | `inter-agent.md` | Messaging other agent sessions | always; checks for messaging tools itself |
 | `nested.md` | Living under an enclosing workspace's shared layer | an enclosing workspace exists and publishes at least one module |
 | `root.md` | Keeping that shared layer, and acting as the user's assistant across workspaces | workspaces sit beneath the launch directory |
@@ -84,7 +85,7 @@ Shepherd improves its own operating instructions over time, gated by agreement r
 
 ## Extending Shepherd
 
-- **Framework wide**: add a package to `packages/`: a directory holding `MODULE.md`, and optionally `tools/` and `guides/`, as [PACKAGES.md](PACKAGES.md) describes. Base packages are read from the checkout at run time, so no recompile is needed, and a charter loads one by naming it on its `Modules:` line. The four built-ins (`herdr`, `inter-agent`, `nested`, `root`) stay embedded as text imports.
+- **Framework wide**: add a package to `packages/`: a directory holding `MODULE.md`, and optionally `tools/` and `guides/`, as [PACKAGES.md](PACKAGES.md) describes. Base packages are read from the checkout at run time, so no recompile is needed, and a charter loads one by naming it on its `Modules:` line. The five built-ins (`herdr`, `herdr-core`, `inter-agent`, `nested`, `root`) stay embedded as text imports.
 - **Shared layer**: a master workspace may hold packages in `.shepherd/packages/`; the workspaces beneath it see them, each where its charter names them.
 - **Per workspace**: drop a `*.md` module into `.shepherd/integrations/` in that directory, or let Shepherd write one during init. Loaded on next launch, no recompile. Local modules are appended after built in and inherited ones and may extend or override them; the charter comes last.
 
@@ -189,7 +190,7 @@ Core fixes the shape of the tracking files (see core, "Work tracking"), so every
 - A delegate's report (a `*report.md` file in a todo or in-progress item) ends with `## Discoveries`: new constraints, tool traps and unresolved uncertainties, or the word none. `tool check` warns on a report without it.
 - `docs/INDEX.md` has one line per action a doc guards: `- [title](path): before <action>, read this`. `tool check` warns on a line that names no moment (none of before, when, after, if, while, once, during, until).
 
-The declaration and extension preapprove Read and Edit inside `.shepherd/`, Read inside an enclosing workspace's `.shepherd/`, and `Bash(herdr:*)` so memory upkeep and Herdr coordination never prompt. There is no separate Write rule. Destructive Herdr operations are forbidden by the Herdr module, which loads only in a Herdr TUI pane; a session elsewhere keeps the `Bash(herdr:*)` rule without it. Everything else follows normal permission rules.
+The declaration and extension preapprove Read and Edit inside `.shepherd/`, Read inside an enclosing workspace's `.shepherd/`, and `Bash(herdr:*)` so memory upkeep and Herdr coordination never prompt, and, when the host is herdr-core, `Bash(hc:*)`, which the extension adds for a Claude session only (Codex takes no rule). There is no separate Write rule. Destructive Herdr operations are forbidden by the Herdr module, which loads only in a Herdr TUI pane; a session elsewhere keeps the `Bash(herdr:*)` rule without it. Everything else follows normal permission rules.
 
 ## Tools
 
@@ -345,13 +346,14 @@ Printed edits cover installation, PATH, JSON settings, logins and Herdr hooks. H
 
 ### Guides and exit codes
 
-`tool guide` lists five shipped guides, then the guides of the packages this workspace selects as `<package> <guide>: <description>`. `tool guide <name>` prints a shipped guide to stdout; `tool guide <package>` lists one package's guides and `tool guide <package> <guide>` prints one:
+`tool guide` lists six shipped guides, then the guides of the packages this workspace selects as `<package> <guide>: <description>`. `tool guide <name>` prints a shipped guide to stdout; `tool guide <package>` lists one package's guides and `tool guide <package> <guide>` prints one:
 
 | Name | Purpose |
 |------|---------|
 | `charter` | The init conversation's questions and the charter's shape |
 | `decisions` | The ASK entry's fields with examples, defaults, the two ask limit, parking and promises |
 | `handoff` | The handoff steps, what mid-flight means and what the user is told |
+| `herdr-core-handoff` | The handoff's verify, release and close on herdr-core |
 | `memory` | The memory file format and what each type holds |
 | `tools` | Generic traps in Claude Code delegates, the Codex CLI and the shell |
 
@@ -389,7 +391,7 @@ One function decides which terminal host a process runs in, `detectHost` in `lib
 
 The TUI answer carries the pane from `HERDR_PANE_ID` and comes from variables alone. `hostFromEnv` reads only variables and answers TUI, none, or that the proof is needed; it never answers herdr-core. The proof reads the record `hc get` shows as `terminal.get` over the core's Unix socket and never runs `hc`, because an `hc` command can start a core and a socket connect starts nothing. The sockets are tried in order, and the first that answers wins: `HC_TERMINAL_SOCKET`, `HC_SOCKET`, then the first line of `core.lock` under `${XDG_STATE_HOME:-$HOME/.local/state}/herdr-core/${HC_SESSION:-default}/`. Each connect and each reply has one second. Then `ps -o ppid= -p <pid>` walks up from this process, at most 64 steps, stopping at pid 1. A none after a failed proof carries one of these reasons: `no core socket answered`, `terminal <id> not found`, `terminal <id> has finished`, `this process does not run inside terminal <id>`, `the ancestor walk failed: <ps error>`, `the ancestor walk passed 64 steps`. A none without `HC_TERMINAL_ID` has no reason. Every answer says whether both hosts' variables are present (`HERDR_ENV=1` and `HC_TERMINAL_ID`): a TUI started inside a core terminal is the TUI, and a core started from a TUI pane, whose terminals say `TERM_PROGRAM=ghostty`, is herdr-core once proven. Detection never throws.
 
-A resumed or forked conversation keeps the system prompt of its first launch until the conversation is compacted, and with it that launch's `Terminal host` line and its host module: the launcher composes a new prompt for the host the resume runs in, and the harness does not put it before the model (seen once, on a Claude resume; not checked with a fork or with Codex, which are treated the same). Resuming in the other host a conversation first launched in the Herdr TUI or in herdr-core is not supported: a host change needs a fresh conversation. At an interactive resume or fork inside a host the launcher prints one line on stdout before the harness starts, naming the host and saying so: `shepherd: terminal host: <host>; a resumed or forked conversation keeps the system prompt of its first launch, so if that launch was in another host, start a fresh conversation here`. In print mode the same line goes to stderr, so stdout stays the answer; a preview prints none, and outside both hosts there is none. The line prints for every resume that passes through the launcher (what the launcher calls a resume: `--resume`, `--continue`, `--from-pr`, `--teleport` and Claude's `--fork-session` with `--resume`; Codex `resume` and `fork`), and the launcher knows nothing of the first launch's host. A conversation resumed by the harness directly, or from its own picker, gets no line.
+A resumed or forked conversation keeps the system prompt of its first launch until the conversation is compacted, and with it that launch's `Terminal host` line and its host module: the launcher composes a new prompt for the host the resume runs in, and the harness does not put it before the model (seen once, on a Claude resume; not checked with a fork or with Codex, which are treated the same). Resuming in the other host a conversation first launched in the Herdr TUI or in herdr-core is not supported: a host change needs a fresh conversation. At an interactive resume or fork inside a host the launcher prints one line on stdout before the harness starts, naming the host and saying so: `shepherd: terminal host: <host>; a resumed or forked conversation keeps the system prompt of its first launch, so if that launch was in another host, start a fresh conversation here`. In print mode the same line goes to stderr, so stdout stays the answer; a preview prints none, and outside both hosts there is none. The line prints for every resume that passes through the launcher (what the launcher calls a resume: `--resume`, `--continue`, `--from-pr`, `--teleport` and Claude's `--fork-session` with `--resume`; Codex `resume` and `fork`), and the launcher knows nothing of the first launch's host. A conversation resumed by the harness directly, or from its own picker, gets no line. At an interactive Codex launch in a core terminal, a resume included, the launcher prints on stdout before the harness starts, after that line where there is one: `shepherd: a Codex Shepherd on herdr-core is not supported in this version: shepherd tool will report no terminal host from its shell`, because Codex's sandbox refuses the `ps` the proof walks with. It does not block the launch; in print mode and in a preview there is no such line.
 
 ## Backends
 
