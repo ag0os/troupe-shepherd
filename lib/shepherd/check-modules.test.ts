@@ -136,6 +136,7 @@ test("checking sees enclosing schema and duplicates outside the checked tree", (
 test("built-in metadata and body costs are pinned against budgets", () => {
 	const expected: Array<[string, number, number]> = [
 		["herdr", 675, 700],
+		["herdr-core", 942, 1000],
 		["inter-agent", 364, 400],
 		["nested", 392, 450],
 		["root", 631, 650],

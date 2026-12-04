@@ -285,8 +285,8 @@ test("the opening count and its mark use the selected day's Due", () => {
 
 // `check --context` counts the prompt a launch on the caller's host composes:
 // pinned outside both hosts, on core (proven) and on the TUI, from the same
-// workspace. On core no host module loads yet; its line has five words, and
-// a none with a reason eleven, where a plain none has four.
+// workspace. On core the core module loads, and its line has five words; a
+// none with a reason has eleven, where a plain none has four.
 test("contextTiers counts the prompt for the caller's terminal host", () => {
 	const { workspace } = fixture({
 		"root/.shepherd/charter.md": "charter words",
@@ -310,7 +310,7 @@ test("contextTiers counts the prompt for the caller's terminal host", () => {
 				socket: "/made/up.sock",
 				mismatch: false,
 			},
-			4489,
+			5432,
 		],
 		[{ kind: "tui", pane: "w3:p12", mismatch: false }, 5166],
 	];
