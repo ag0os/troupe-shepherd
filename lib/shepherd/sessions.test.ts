@@ -996,6 +996,69 @@ describe("herdr-core source", () => {
 		]);
 	});
 
+	test("a shell that runs a command or a script is not a shell the terminal holds", async () => {
+		const home = fixture({});
+		const shell = (
+			address: string,
+			foreground: Record<string, unknown>,
+		): ReturnType<typeof terminal> =>
+			terminal(address, {
+				labels: { "shepherd.session": `run-${address}` },
+				foreground: { pid: 71000, ...foreground },
+			});
+		const { toolEnv } = coreCase(home, [
+			shell("t3a", {
+				name: "bash",
+				argv: [
+					"sh",
+					"-c",
+					'cd . ; claude --permission-mode auto "Say hi and stop."',
+				],
+			}),
+			shell("t3b", {
+				name: "bash",
+				argv: ["/bin/sh", "/scratch/launch/launch.sh"],
+			}),
+			shell("t3c", { name: "nu", argv: ["nu", "--command", "ls"] }),
+			shell("t3d", { name: "sh", argv: ["sh", "-c"] }),
+			shell("t3e", { name: "bash", argv: ["bash", "-lc"] }),
+			shell("t3f", { name: "zsh", argv: ["zsh", "-ic"] }),
+			shell("t3g", { name: "fish", argv: ["fish", "--command=ls"] }),
+			shell("t3h", { name: "nu", argv: ["nu", "--commands"] }),
+			shell("t3i", { name: "zsh" }),
+			shell("t3j", { name: "zsh", argv: "zsh -l" }),
+			shell("t3k", { name: "zsh", argv: [] }),
+			shell("t3l", { name: "zsh", argv: ["zsh", 7] }),
+			shell("t3m", { name: null, argv: ["/bin/zsh", null] }),
+			shell("t3n", { name: "zsh", argv: ["/bin/zsh"] }),
+			shell("t3o", { name: "zsh", argv: ["/bin/zsh", "-l"] }),
+			shell("t3p", { name: null, argv: ["-zsh"] }),
+			shell("t3q", { name: "bash", argv: ["bash", "--norc", "-x", "-"] }),
+		]);
+		const { core } = await runningSessions(toolEnv, config());
+		expect(
+			core.terminals.map(({ address, holds }) => [address, holds]),
+		).toEqual([
+			["t3a", "unknown"],
+			["t3b", "unknown"],
+			["t3c", "unknown"],
+			["t3d", "unknown"],
+			["t3e", "unknown"],
+			["t3f", "unknown"],
+			["t3g", "unknown"],
+			["t3h", "unknown"],
+			["t3i", "unknown"],
+			["t3j", "unknown"],
+			["t3k", "unknown"],
+			["t3l", "unknown"],
+			["t3m", "unknown"],
+			["t3n", "shell"],
+			["t3o", "shell"],
+			["t3p", "shell"],
+			["t3q", "shell"],
+		]);
+	});
+
 	test("silentTerminals names each session whose first such terminal reports no status", async () => {
 		const home = fixture({});
 		const label = (name: string) => ({ "shepherd.session": name });

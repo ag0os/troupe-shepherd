@@ -491,9 +491,30 @@ function foregroundProgram(foreground: Record<string, unknown>): string | null {
 	return title.replace(/^-/, "").split("/").pop() ?? null;
 }
 
+/** A flag that makes a shell run a command: `-c`, `-lc`, `--command=ls`. */
+function isCommandFlag(arg: string): boolean {
+	return /^-[^-]*c/.test(arg) || arg.startsWith("--command");
+}
+
+/**
+ * Whether an argv is a shell alone or with flags: every argument after the
+ * first begins with `-` and none runs a command. An argv that is not a
+ * non-empty list of strings is not shown to be bare.
+ */
+function isBareShell(argv: unknown): boolean {
+	if (!Array.isArray(argv) || argv.length === 0) return false;
+	if (!argv.every((arg) => typeof arg === "string")) return false;
+	return argv
+		.slice(1)
+		.every((arg: string) => arg.startsWith("-") && !isCommandFlag(arg));
+}
+
 /**
  * `finished` only for a finished state; a state that is neither live nor
- * finished, absent included, is `unknown`.
+ * finished, absent included, is `unknown`. A live terminal with no status
+ * record holds `shell` only when its own program is a shell with no command
+ * and no script, as core's root shell test has it; a shell that runs one may
+ * be a wrapper around a harness, and holds `unknown`.
  */
 function holdsOf(record: Record<string, unknown>): Holds {
 	if (record.state === "finished") return "finished";
@@ -503,7 +524,8 @@ function holdsOf(record: Record<string, unknown>): Holds {
 	if (
 		isObject(foreground) &&
 		typeof record.pid === "number" &&
-		foreground.pid === record.pid
+		foreground.pid === record.pid &&
+		isBareShell(foreground.argv)
 	) {
 		const program = foregroundProgram(foreground);
 		if (program !== null && SHELLS.has(program)) return "shell";
