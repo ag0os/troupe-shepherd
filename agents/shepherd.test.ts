@@ -2797,6 +2797,7 @@ describe("terminal host on the header", () => {
 			seams: () => Seams;
 			header: string;
 			herdr: boolean;
+			core: boolean;
 			doctor: [string, string];
 		}[] = [
 			{
@@ -2809,6 +2810,7 @@ describe("terminal host on the header", () => {
 				seams: refuseSeams,
 				header: "Herdr (TUI), pane w3:p12",
 				herdr: true,
+				core: false,
 				doctor: ["ok", "terminal host variables: Herdr TUI"],
 			},
 			{
@@ -2817,6 +2819,7 @@ describe("terminal host on the header", () => {
 				seams: refuseSeams,
 				header: "none",
 				herdr: false,
+				core: false,
 				doctor: [
 					"ok",
 					"terminal host variables: HERDR_ENV=1 without TERM_PROGRAM=herdr (a session here is on neither host)",
@@ -2828,6 +2831,7 @@ describe("terminal host on the header", () => {
 				seams: () => proofSeams(process.pid),
 				header: "herdr-core, terminal t7",
 				herdr: false,
+				core: true,
 				doctor: [
 					"ok",
 					"terminal host variables: herdr-core (a session here is on core only if it runs inside that terminal)",
@@ -2839,6 +2843,7 @@ describe("terminal host on the header", () => {
 				seams: rejectingSeams,
 				header: "none (HC_TERMINAL_ID is set: no core socket answered)",
 				herdr: false,
+				core: false,
 				doctor: [
 					"ok",
 					"terminal host variables: herdr-core (a session here is on core only if it runs inside that terminal)",
@@ -2855,6 +2860,7 @@ describe("terminal host on the header", () => {
 				seams: () => proofSeams(process.pid),
 				header: `herdr-core, terminal t7${tail}`,
 				herdr: false,
+				core: true,
 				doctor: [
 					"gap",
 					`${both}; a session here is on herdr-core if it runs inside that terminal, else on neither`,
@@ -2871,6 +2877,7 @@ describe("terminal host on the header", () => {
 				seams: () => proofSeams(process.pid, undefined, "finished"),
 				header: `none (HC_TERMINAL_ID is set: terminal t7 has finished)${tail}`,
 				herdr: false,
+				core: false,
 				doctor: [
 					"gap",
 					`${both}; a session here is on herdr-core if it runs inside that terminal, else on neither`,
@@ -2882,6 +2889,7 @@ describe("terminal host on the header", () => {
 				seams: refuseSeams,
 				header: `Herdr (TUI), pane w3:p12${tail}`,
 				herdr: true,
+				core: false,
 				doctor: [
 					"gap",
 					`${both}; with TERM_PROGRAM=herdr a session here is on the Herdr TUI`,
@@ -2893,6 +2901,7 @@ describe("terminal host on the header", () => {
 				seams: refuseSeams,
 				header: "none",
 				herdr: false,
+				core: false,
 				doctor: ["ok", "terminal host variables: none"],
 			},
 		];
@@ -2915,6 +2924,15 @@ describe("terminal host on the header", () => {
 				// biome-ignore lint/suspicious/noTemplateCurlyInString: the module's shell text
 				expect(herdr).toContain('test "${HERDR_ENV:-}" = 1');
 				if (row.herdr) expect(env.HERDR_ENV).toBe("1");
+				const core =
+					parseModule(text(MODULE("herdr-core")), "herdr-core.md").body ??
+					"unparsed";
+				expect(systemPrompt.includes(core)).toBe(row.core);
+				// The core module's own test, `test -n "${HC_TERMINAL_ID:-}"`,
+				// wherever it loads.
+				// biome-ignore lint/suspicious/noTemplateCurlyInString: the module's shell text
+				expect(core).toContain('test -n "${HC_TERMINAL_ID:-}"');
+				if (row.core) expect(env.HC_TERMINAL_ID ?? "").not.toBe("");
 				const bin = join(root, `doctor-bin-${counter++}`);
 				mkdirSync(bin);
 				const doctor = await runDoctor({
