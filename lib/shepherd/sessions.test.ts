@@ -6,9 +6,11 @@ import type { CoreReply } from "./core-socket";
 import type { Host } from "./host";
 import { sessionView } from "./session-view";
 import {
+	type CoreTerminal,
 	claudeRegistry,
 	claudeSessions,
 	codexThreadNames,
+	coreEvidence,
 	coreInventory,
 	herdrSessions,
 	latestClaudeTranscriptMtime,
@@ -1034,6 +1036,8 @@ describe("herdr-core source", () => {
 			shell("t3o", { name: "zsh", argv: ["/bin/zsh", "-l"] }),
 			shell("t3p", { name: null, argv: ["-zsh"] }),
 			shell("t3q", { name: "bash", argv: ["bash", "--norc", "-x", "-"] }),
+			shell("t3r", { name: "bash", argv: ["bash", "-cl"] }),
+			shell("t3s", { name: "bash", argv: [7] }),
 		]);
 		const { core } = await runningSessions(toolEnv, config());
 		expect(
@@ -1056,7 +1060,58 @@ describe("herdr-core source", () => {
 			["t3o", "shell"],
 			["t3p", "shell"],
 			["t3q", "shell"],
+			["t3r", "unknown"],
+			["t3s", "unknown"],
 		]);
+	});
+
+	test("coreEvidence leaves a name out of ended beside an open terminal of its label, in either order of core's list", () => {
+		const host: Host = {
+			kind: "core",
+			terminal: SELF_TERMINAL,
+			socket: "/scratch/core/hc.sock",
+			mismatch: false,
+		};
+		const record = (
+			address: string,
+			holds: CoreTerminal["holds"],
+			harness: CoreTerminal["harness"],
+		): CoreTerminal => ({
+			address,
+			name: null,
+			state: holds === "finished" ? "finished" : "live",
+			agent: holds === "agent",
+			holds,
+			harness,
+			session: "cdx-relaunched",
+			item: null,
+			workspace: null,
+			registryName: null,
+			parent: null,
+			parentState: null,
+			cwd: "/elsewhere",
+			status: holds === "agent" ? "working" : null,
+			kind: null,
+			msg: null,
+			turn: 0,
+			keep: false,
+			outlivesParent: false,
+		});
+		const finished = record("t7a", "finished", null);
+		const open = record("t7b", "agent", "claude");
+		for (const terminals of [
+			[finished, open],
+			[open, finished],
+		]) {
+			expect(
+				coreEvidence(host, {
+					available: true,
+					reason: null,
+					terminals,
+					others: 0,
+				}),
+			).toEqual({ available: true, ended: new Set() });
+		}
 	});
 
 	test("a labelled Codex terminal is Running at idle before its first turn and at done or idle after one", async () => {
