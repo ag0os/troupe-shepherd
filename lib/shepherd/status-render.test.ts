@@ -391,6 +391,30 @@ test("on the TUI the text keeps Herdr's footer and the JSON gains the host and a
 	expect(json.sources.core).toEqual(core);
 });
 
+test("on the TUI a listed Claude name and a listed Codex name that are not running are GONE, not unchecked", () => {
+	const { text, json } = statusOn(
+		{ kind: "tui", pane: "p_3", mismatch: false },
+		["root-build-1", "root-cdx-1 codex"],
+		{
+			core: {
+				available: false,
+				reason: "not inside herdr-core",
+				terminals: [],
+			},
+			codex: available(),
+		},
+	);
+	expect(text).toContain(
+		[
+			"  GONE      root-build-1 is listed (CURRENT.md:5) but not running",
+			"  GONE      root-cdx-1 is listed (CURRENT.md:6) but not running",
+			"",
+		].join("\n"),
+	);
+	expect(text).not.toContain("  unchecked ");
+	expect(json.workspaces[0]?.live.unchecked).toEqual([]);
+});
+
 test("on core a Codex name no terminal shows running has a line of its own, and with core unavailable a Claude name joins the shared line", () => {
 	const none = "no terminal of this core shows it running";
 	const read = statusOn(CORE, ["cdx-1 codex", "helper-1 subagent"], {

@@ -2031,6 +2031,70 @@ describe("tool query sessions on herdr-core", () => {
 			"core:",
 		);
 	});
+
+	test("on the TUI a listed Claude name and a listed Codex name that are not running each give session-gone", async () => {
+		const fixture = sessionsTree({
+			"root/a/.shepherd/CURRENT.md":
+				"## Live sessions\n- ws-build-1: delegate\n- ws-cdx-1: Codex delegate\n",
+		});
+		fixture.register([{ pid: 301, name: "b-1013", cwd: fixture.b }]);
+		const { env } = fixture.sessionsEnv(fixture.a, {
+			agents: [],
+			alive: [301],
+		});
+		const { json } = await query(["sessions"], env);
+		expect(json.host).toBe("tui");
+		expect(json.claude.available).toBeTrue();
+		expect(
+			json.listed.map(({ name, codex }: { name: string; codex: boolean }) => [
+				name,
+				codex,
+			]),
+		).toEqual([
+			["ws-build-1", false],
+			["ws-cdx-1", true],
+		]);
+		expect(
+			json.drift.map(({ code, name }: { code: string; name: string }) => [
+				code,
+				name,
+			]),
+		).toEqual([
+			["session-gone", "ws-build-1"],
+			["session-gone", "ws-cdx-1"],
+		]);
+	});
+
+	test("with core's list read a listed Codex name no terminal carries gives no session-gone, one whose terminal has finished does", async () => {
+		const fixture = sessionsTree({
+			"root/a/.shepherd/CURRENT.md":
+				"## Live sessions\n- ws-cdx-1: Codex delegate\n- ws-cdx-2: Codex delegate\n",
+		});
+		fixture.register([{ pid: 301, name: "b-1013", cwd: fixture.b }]);
+		const { env } = coreEnv(
+			fixture,
+			fixture.a,
+			[
+				coreTerminal("t6a", {
+					cwd: fixture.a,
+					state: "finished",
+					labels: { "shepherd.session": "ws-cdx-2" },
+					foreground: undefined,
+				}),
+			],
+			{ alive: [301] },
+		);
+		const { json } = await query(["sessions"], env);
+		expect(json.host).toBe("core");
+		expect(json.core.available).toBeTrue();
+		expect(json.claude.available).toBeTrue();
+		expect(
+			json.drift.map(({ code, name }: { code: string; name: string }) => [
+				code,
+				name,
+			]),
+		).toEqual([["session-gone", "ws-cdx-2"]]);
+	});
 });
 
 const ARCHIVE = "## 2026-09-30\n- 09:00 september one\n- 10:00 september two\n";
