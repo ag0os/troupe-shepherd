@@ -203,3 +203,38 @@ test("ambiguous provider name lists the same-named nonprovider too", () => {
 		expect(conflict?.message).toContain(m.source);
 	expect(r.selected.some((m) => m.metadata?.provides === "craft")).toBe(false);
 });
+
+// `applies-when.host` holds in a workspace's and an enclosing workspace's
+// integration module: it loads only on the host it names, and outside both
+// hosts neither loads.
+test("a host predicate loads a local or inherited module only on its host", () => {
+	const tree = makeTree({
+		"parent/.shepherd/charter.md": "",
+		"parent/.shepherd/integrations/shared-core.md": moduleText(
+			"shared-core",
+			"applies-when:\n  host: core\n",
+		),
+		"parent/child/.shepherd/charter.md": "",
+		"parent/child/.shepherd/integrations/local-core.md": moduleText(
+			"local-core",
+			"applies-when:\n  host: core\n",
+		),
+		"parent/child/.shepherd/integrations/local-tui.md": moduleText(
+			"local-tui",
+			"applies-when:\n  host: tui\n",
+		),
+	});
+	cleanups.push(tree.cleanup);
+	const cwd = join(tree.root, "parent/child");
+	const loaded = (host?: "tui" | "core" | "none") => {
+		const catalog = moduleCatalog(cwd, undefined, false, undefined, host);
+		expect(catalog.host).toBe(host ?? "none");
+		const { selected, problems } = resolveModules(catalog);
+		expect(problems).toEqual([]);
+		return selected.filter((m) => m.layer !== "builtin").map((m) => m.name);
+	};
+	expect(loaded("core")).toEqual(["shared-core.md", "local-core.md"]);
+	expect(loaded("tui")).toEqual(["local-tui.md"]);
+	expect(loaded("none")).toEqual([]);
+	expect(loaded()).toEqual([]);
+});

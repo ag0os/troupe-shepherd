@@ -515,3 +515,36 @@ describe("build identity covers packages (O10, O15)", () => {
 		expect(isSourcePath("packages/software/tools/publish-check")).toBe(true);
 	});
 });
+
+// A package may not use the host predicate: its MODULE.md has a schema
+// problem and the package loads nothing, on every host.
+test("a package with applies-when.host loads nothing on any host", () => {
+	const root = tree({
+		"base/mail/MODULE.md": packageText(
+			"mail",
+			MAIL_TOOLS,
+			"MAIL BODY\n",
+		).replace(
+			"  charter-declares: mail\n",
+			"  charter-declares: mail\n  host: tui\n",
+		),
+		"w/.shepherd/charter.md": "Modules: mail\n",
+	});
+	for (const host of ["tui", "core", "none"] as const) {
+		const { selected, problems } = resolveModules(
+			moduleCatalog(
+				join(root, "w"),
+				undefined,
+				false,
+				[{ dir: join(root, "base"), layer: "builtin" }],
+				host,
+			),
+		);
+		expect(selected.some((m) => m.package?.name === "mail")).toBe(false);
+		expect(selected.some((m) => m.body === "MAIL BODY\n")).toBe(false);
+		expect(problems.map((p) => `${p.file}: ${p.code}: ${p.message}`)).toEqual([
+			`${join(root, "base/mail/MODULE.md")}: module-schema: applies-when.host: not allowed in a package: a package is selected the same way on every terminal host`,
+			'charter.md: module-token-unknown: Modules token "mail" has no known module or slot',
+		]);
+	}
+});
