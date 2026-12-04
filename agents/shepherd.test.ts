@@ -2928,6 +2928,46 @@ describe("the resume notice inside a host", () => {
 		}
 	});
 
+	// A preview resumes nothing: its prepare puts no notice in the list and
+	// writes none to stderr; the same launch outside a preview carries it.
+	test("a preview's prepare carries no notice, the launch's does", async () => {
+		const { cwd } = build("plain");
+		const direct: string[] = [];
+		const spy = spyOn(process.stderr, "write").mockImplementation((chunk) => {
+			direct.push(String(chunk));
+			return true;
+		});
+		try {
+			for (const [env, seams, host] of hosts())
+				for (const mode of ["interactive", "print"] as const)
+					for (const preview of [true, false]) {
+						const ctx = context("claude", cwd, {
+							passthrough: ["--resume", "x"],
+							args: mode === "print" ? ["summary"] : [],
+							mode,
+							preview,
+						});
+						const result = await shepherd.prepare(ctx, {
+							...testToolEnv(ctx),
+							env,
+							...seams,
+						});
+						const messages =
+							"beforeRunMessages" in result
+								? result.beforeRunMessages
+								: undefined;
+						expect(messages ?? []).toEqual(
+							!preview && mode === "interactive" ? [notice(host)] : [],
+						);
+						expect(direct.splice(0)).toEqual(
+							!preview && mode === "print" ? [`${notice(host)}\n`] : [],
+						);
+					}
+		} finally {
+			spy.mockRestore();
+		}
+	});
+
 	test("outside a host a resume prints no line, with or without a reason", async () => {
 		const { cwd } = build("plain");
 		for (const [env, seams] of [

@@ -1569,3 +1569,27 @@ test("checkWorkspace on the TUI warns of an opening the host line carries past i
 	]);
 	expect(opening(undefined, opens - 3)).toEqual([]);
 });
+
+// checkWorkspace checks the modules for the caller's host: the same pair of
+// host gated modules both load on the TUI and neither loads outside both.
+test("checkWorkspace resolves the modules for the caller's terminal host", () => {
+	const gated = (name: string) =>
+		`---\nname: x\ntype: domain\ndescription: ${name}\napplies-when:\n  host: tui\nbudget: 10\n---\n${name} body\n`;
+	const { tree } = fixture({
+		"root/.shepherd/integrations/x.md": gated("shared"),
+		"root/w/.shepherd/charter.md": "A charter",
+		"root/w/.shepherd/integrations/x.md": gated("local"),
+	});
+	const workspace = tree.workspaces.find((w) => w.name.endsWith("w"));
+	if (!workspace) throw new Error("no child workspace");
+	const duplicate = (host?: Host) =>
+		checkWorkspace(workspace, tree, config(), TODAY, undefined, undefined, host)
+			.filter(({ code }) => code === "module-duplicate")
+			.map(({ message }) => message);
+	expect(duplicate({ kind: "tui", pane: null, mismatch: false })).toEqual([
+		"local x.md has the same name as the inherited module; both load; an explicit selection of this name would be ambiguous",
+	]);
+	expect(duplicate()).toEqual([
+		"local x.md has the same name as the inherited module; neither body loaded",
+	]);
+});
