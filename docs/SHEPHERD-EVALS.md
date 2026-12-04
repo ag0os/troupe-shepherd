@@ -165,7 +165,7 @@ Timeouts, signals, exits and cancellation kill whole process groups. These value
 
 ## Environment and isolation
 
-Subjects run with `bypassPermissions`, and `SendMessage` and `ListAgents` disallowed. The harness removes `HERDR_*`, `TMUX*` and `GIT_*` variables, Claude nesting, messaging, effort and model override variables, and `MAX_THINKING_TOKENS`, and keeps `HOME` and authentication variables. Each trial root gets a scratch `XDG_CONFIG_HOME` holding the fixed Shepherd settings from `policy.json`, used by fixture tools and subjects alike.
+Subjects run with `bypassPermissions`, and `SendMessage` and `ListAgents` disallowed. The harness removes `HERDR_*`, `HC_*`, `TMUX*` and `GIT_*` variables, Claude nesting, messaging, effort and model override variables, and `MAX_THINKING_TOKENS`, and keeps `HOME` and authentication variables. Each trial root gets a scratch `XDG_CONFIG_HOME` holding the fixed Shepherd settings from `policy.json`, used by fixture tools and subjects alike.
 
 Each trial root also gets a scratch `ZDOTDIR` whose startup files only put the scratch `bin/` first on `PATH`, and `SHELL` is set to zsh when zsh exists (otherwise the inherited `$SHELL` stays). Before any fixture work a run checks that a login shell and an interactive login shell both resolve `shepherd` to the scratch binary, and refuses otherwise. Claude Code builds its shell snapshot by sourcing `~/.zshrc` directly, ignoring `ZDOTDIR`, so the user's functions and aliases still reach the session; a function or alias named `shepherd` there would shadow the scratch binary. A `PATH` in the settings `env` block would replace the scratch first `PATH` too.
 

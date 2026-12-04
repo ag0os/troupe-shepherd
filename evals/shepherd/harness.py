@@ -107,7 +107,7 @@ def environment(binary, root, codex_home=None):
     # A trial is a fresh top-level launch, including when this runner is called
     # by a Claude session. Keep HOME and login state, discard nesting markers.
     env = {key: value for key, value in os.environ.items()
-           if not key.startswith(("HERDR_", "TMUX", "GIT_"))
+           if not key.startswith(("HERDR_", "HC_", "TMUX", "GIT_"))
            and not (key.startswith("CLAUDE") and not CLAUDE_AUTH.match(key))
            and not MODEL_OVERRIDE.match(key)}
     env["PATH"] = str(binary.parent) + os.pathsep + env.get("PATH", "")

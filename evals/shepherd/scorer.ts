@@ -85,7 +85,7 @@ export function scorerEnv(
 	const env: Record<string, string> = {};
 	for (const [key, value] of Object.entries(base)) {
 		if (value === undefined) continue;
-		if (/^(HERDR_|TMUX|GIT_)/.test(key)) continue;
+		if (/^(HERDR_|HC_|TMUX|GIT_)/.test(key)) continue;
 		if (key.startsWith("CLAUDE") && !CLAUDE_AUTH.test(key)) continue;
 		if (/^ANTHROPIC_\w*MODEL$|^MAX_THINKING_TOKENS$/.test(key)) continue;
 		env[key] = value;
