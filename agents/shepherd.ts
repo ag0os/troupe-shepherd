@@ -10,7 +10,8 @@
  *   2. integrations/*.md      - built-in modules. Inter-agent messaging always
  *                               loads and checks its own availability. The
  *                               launcher adds the rest only when they apply: Herdr
- *                               in a Herdr TUI pane, nested under an enclosing
+ *                               in a Herdr TUI pane, herdr-core in a core
+ *                               terminal, nested under an enclosing
  *                               workspace that publishes modules, root above child
  *                               workspaces. Software is a base package, loaded
  *                               when the charter declares it
@@ -113,6 +114,9 @@ function configProblemLine(problem: ConfigProblem): string {
 function resumeNotice(host: Host): string {
 	return `shepherd: terminal host: ${terminalHostText(host)}; a resumed or forked conversation keeps the system prompt of its first launch, so if that launch was in another host, start a fresh conversation here`;
 }
+
+/** The rule that lets a Claude session in a core terminal run `hc`. */
+const CORE_RULE = "Bash(hc:*)";
 
 /**
  * An enclosing workspace's state dir is added as a readable directory, since
@@ -404,7 +408,9 @@ export function prepare(
 				: [];
 
 		// Rules are Claude's alone: Codex takes no per-session rules, and an
-		// exec-policy allow would run a tool outside its sandbox (D4).
+		// exec-policy allow would run a tool outside its sandbox (D4). In a
+		// core terminal `hc` runs without a prompt, as the core module has it
+		// run; nowhere else does a session get that rule.
 		const shared =
 			ctx.backend === "claude" && enclosing
 				? enclosingAccess(enclosing)
@@ -412,7 +418,11 @@ export function prepare(
 		const rules = [
 			...(shared?.rules ?? []),
 			...(ctx.backend === "claude"
-				? [...packageToolRules(packages), ...guideRule(packages)]
+				? [
+						...(host.kind === "core" ? [CORE_RULE] : []),
+						...packageToolRules(packages),
+						...guideRule(packages),
+					]
 				: []),
 		];
 		return {

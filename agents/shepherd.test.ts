@@ -2935,6 +2935,87 @@ describe("terminal host on the header", () => {
 	});
 });
 
+// `Bash(hc:*)` is the launcher's, for Claude in a proven core terminal only:
+// after an enclosing workspace's rule, before package rules. The TUI, a
+// session outside both hosts and one whose core proof fails get no such rule,
+// and Codex gets no rule object on any host.
+describe("the hc rule", () => {
+	const core = () => ({
+		HC_TERMINAL_ID: "t7",
+		HC_TERMINAL_SOCKET: socketPath(),
+	});
+	function workspaces(): { plain: string; nested: string; shared: string } {
+		const base = join(root, `hc-${counter++}`);
+		write(join(base, "plain/.shepherd/charter.md"), "# Plain\n");
+		write(join(base, "parent/.shepherd/charter.md"), "# Parent\n");
+		write(join(base, "parent/ws/.shepherd/charter.md"), "# Ws\n");
+		return {
+			plain: join(base, "plain"),
+			nested: join(base, "parent/ws"),
+			shared: `Read(/${realpathSync(join(base, "parent"))}/.shepherd/**)`,
+		};
+	}
+	async function prepared(
+		backend: Backend,
+		cwd: string,
+		env: Record<string, string>,
+		seams: Seams,
+	) {
+		const ctx = context(backend, cwd);
+		return await shepherd.prepare(ctx, { ...testToolEnv(ctx), env, ...seams });
+	}
+
+	test("on core with Claude the settings allow hc", async () => {
+		const { plain, nested, shared } = workspaces();
+		expect(
+			await prepared("claude", plain, core(), proofSeams(process.pid)),
+		).toMatchObject({ extraAllowRules: { rules: ["Bash(hc:*)"] } });
+		expect(
+			await prepared("claude", nested, core(), proofSeams(process.pid)),
+		).toMatchObject({ extraAllowRules: { rules: [shared, "Bash(hc:*)"] } });
+		const { argv } = await preview(
+			["--backend", "claude"],
+			plain,
+			hostExtension(core(), proofSeams(process.pid)),
+		);
+		expect(settingsOf(argv)).toEqual({
+			permissions: { allow: [...STATIC_RULES, "Bash(hc:*)"] },
+		});
+	});
+
+	test("on the TUI, outside both hosts and after a failed proof Claude gets no hc rule", async () => {
+		const { plain, nested, shared } = workspaces();
+		for (const [env, seams] of [
+			[TUI_ENV, refuseSeams()],
+			[{}, refuseSeams()],
+			[core(), rejectingSeams()],
+		] as const) {
+			expect(await prepared("claude", plain, env, seams)).not.toHaveProperty(
+				"extraAllowRules",
+			);
+			expect(await prepared("claude", nested, env, seams)).toMatchObject({
+				extraAllowRules: { rules: [shared] },
+			});
+			const { argv } = await preview(
+				["--backend", "claude"],
+				plain,
+				hostExtension(env, seams),
+			);
+			expect(settingsOf(argv)).toEqual({
+				permissions: { allow: STATIC_RULES },
+			});
+		}
+	});
+
+	test("on core Codex gets no rule object", async () => {
+		const { plain, nested } = workspaces();
+		for (const cwd of [plain, nested])
+			expect(
+				await prepared("codex", cwd, core(), proofSeams(process.pid)),
+			).not.toHaveProperty("extraAllowRules");
+	});
+});
+
 // Decision 6 (b): at every resume or fork inside a host the launcher prints
 // one line naming the host and saying the conversation keeps its first
 // prompt: on stdout before the harness starts, after any config warning;
