@@ -2713,6 +2713,49 @@ describe("terminal host on the header", () => {
 			}
 	});
 
+	// A refused launch contacts no core: every usage refusal comes before
+	// detection, so with HC_TERMINAL_ID set no seam is called.
+	test("a refused launch with HC_TERMINAL_ID set calls no seam", async () => {
+		const { cwd } = build("plain");
+		const calls: string[] = [];
+		const counting: Seams = {
+			coreRequest: async (_socket, method) => {
+				calls.push(method);
+				throw new Error("no core request may be sent");
+			},
+			parentPid: async (pid) => {
+				calls.push(`parent of ${pid}`);
+				throw new Error("no ancestor walk may run");
+			},
+			runCommand: async ({ argv }) => {
+				calls.push(argv.join(" "));
+				throw new Error("no command may run");
+			},
+		};
+		const env = { HC_TERMINAL_ID: "t7", HC_TERMINAL_SOCKET: socketPath() };
+		for (const [argv, code, stderr] of [
+			[
+				["--print"],
+				1,
+				'Print mode requires a prompt: shepherd --print "..."\n',
+			],
+			[
+				["--name", "x", "--", "--resume", "y"],
+				2,
+				"a resumed session keeps its name; rename it from inside the session\n",
+			],
+		] as const) {
+			const run = await execute(
+				[...argv],
+				cwd,
+				{},
+				hostExtension(env, counting),
+			);
+			expect(run).toEqual({ code, stdout: "", stderr, records: [] });
+		}
+		expect(calls).toEqual([]);
+	});
+
 	// A failed proof never blocks a launch: the host is none, with the reason.
 	test("a launch whose core does not answer composes, exits 0 and names the reason", async () => {
 		const { cwd } = build("plain");
@@ -3003,6 +3046,25 @@ describe("the resume notice inside a host", () => {
 		expect(run).toMatchObject({
 			code: 0,
 			stdout: `${warning}\n${notice("Herdr (TUI), pane w3:p12")}\n`,
+			stderr: "",
+		});
+	});
+
+	// With both hosts' variables set the line carries the header's tail.
+	test("with both hosts' variables set the line carries the header's tail", async () => {
+		const { cwd } = build("plain");
+		const run = await execute(
+			["--", "--resume", "x"],
+			cwd,
+			{},
+			hostExtension(
+				{ ...TUI_ENV, HC_TERMINAL_ID: "t7", HC_TERMINAL_SOCKET: socketPath() },
+				refuseSeams(),
+			),
+		);
+		expect(run).toMatchObject({
+			code: 0,
+			stdout: `${notice("Herdr (TUI), pane w3:p12; both Herdr and herdr-core variables are set here (shepherd tool doctor says how to clear that)")}\n`,
 			stderr: "",
 		});
 	});
