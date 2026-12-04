@@ -390,3 +390,91 @@ test("on the TUI the text keeps Herdr's footer and the JSON gains the host and a
 	expect(json.host).toBe("tui");
 	expect(json.sources.core).toEqual(core);
 });
+
+test("on the TUI a listed Claude name and a listed Codex name that are not running are GONE, not unchecked", () => {
+	const { text, json } = statusOn(
+		{ kind: "tui", pane: "p_3", mismatch: false },
+		["root-build-1", "root-cdx-1 codex"],
+		{
+			core: {
+				available: false,
+				reason: "not inside herdr-core",
+				terminals: [],
+			},
+			codex: available(),
+		},
+	);
+	expect(text).toContain(
+		[
+			"  GONE      root-build-1 is listed (CURRENT.md:5) but not running",
+			"  GONE      root-cdx-1 is listed (CURRENT.md:6) but not running",
+			"  DRIFT     root-build-1 is listed live (CURRENT.md:5) but not running; running Shepherd: none",
+			"  DRIFT     root-cdx-1 is listed live (CURRENT.md:6) but not running; running Shepherd: none",
+			"",
+		].join("\n"),
+	);
+	expect(text).not.toContain("  unchecked ");
+	expect(json.workspaces[0]?.live.unchecked).toEqual([]);
+});
+
+test("on core a Codex name no terminal shows running has a line of its own, and with core unavailable a Claude name joins the shared line", () => {
+	const none = "no terminal of this core shows it running";
+	const read = statusOn(CORE, ["cdx-1 codex", "helper-1 subagent"], {
+		core: inventory([]),
+		codex: available(),
+	});
+	expect(read.text).toContain(
+		[
+			`  unchecked cdx-1 (${none})`,
+			"  unchecked helper-1 (subagent, or unavailable session adapter: can't be checked)",
+			"",
+		].join("\n"),
+	);
+	expect(read.text).not.toContain("GONE");
+	expect(
+		read.json.workspaces[0]?.live.unchecked.map(({ name, reason }) => [
+			name,
+			reason,
+		]),
+	).toEqual([
+		["cdx-1", none],
+		["helper-1", "subagent"],
+	]);
+
+	const reason = "terminal.list failed: scratch: no reply in time";
+	const unread = statusOn(CORE, ["build-1", "cdx-1 codex"], {
+		core: { available: false, reason, terminals: [] },
+		codex: { available: false, reason },
+	});
+	expect(unread.text).toContain(
+		"  unchecked build-1, cdx-1 (subagent, or unavailable session adapter: can't be checked)\n",
+	);
+	expect(unread.text).not.toContain("GONE");
+	expect(
+		unread.json.workspaces[0]?.live.unchecked.map(({ name, reason }) => [
+			name,
+			reason,
+		]),
+	).toEqual([
+		["build-1", reason],
+		["cdx-1", reason],
+	]);
+});
+
+test("a gone Codex name's line names its terminal that has finished or holds a shell", () => {
+	const core = inventory([
+		entry("t9", "finished", "cdx-1"),
+		entry("t1b", "shell", "cdx-2"),
+	]);
+	const { text } = statusOn(CORE, ["cdx-1 codex", "cdx-2 codex"], {
+		core,
+		codex: available(),
+	});
+	expect(text).toContain(
+		[
+			"  GONE      cdx-1 is listed (CURRENT.md:5) but not running; its terminal t9 has finished",
+			"  GONE      cdx-2 is listed (CURRENT.md:6) but not running; its terminal t1b holds a shell",
+			"",
+		].join("\n"),
+	);
+});

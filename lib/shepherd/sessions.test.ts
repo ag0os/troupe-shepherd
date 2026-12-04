@@ -6,9 +6,11 @@ import type { CoreReply } from "./core-socket";
 import type { Host } from "./host";
 import { sessionView } from "./session-view";
 import {
+	type CoreTerminal,
 	claudeRegistry,
 	claudeSessions,
 	codexThreadNames,
+	coreEvidence,
 	coreInventory,
 	herdrSessions,
 	latestClaudeTranscriptMtime,
@@ -993,6 +995,174 @@ describe("herdr-core source", () => {
 		).toEqual([
 			["t6a", "unknown"],
 			["t6b", "shell"],
+		]);
+	});
+
+	test("a shell that runs a command or a script is not a shell the terminal holds", async () => {
+		const home = fixture({});
+		const shell = (
+			address: string,
+			foreground: Record<string, unknown>,
+		): ReturnType<typeof terminal> =>
+			terminal(address, {
+				labels: { "shepherd.session": `run-${address}` },
+				foreground: { pid: 71000, ...foreground },
+			});
+		const { toolEnv } = coreCase(home, [
+			shell("t3a", {
+				name: "bash",
+				argv: [
+					"sh",
+					"-c",
+					'cd . ; claude --permission-mode auto "Say hi and stop."',
+				],
+			}),
+			shell("t3b", {
+				name: "bash",
+				argv: ["/bin/sh", "/scratch/launch/launch.sh"],
+			}),
+			shell("t3c", { name: "nu", argv: ["nu", "--command", "ls"] }),
+			shell("t3d", { name: "sh", argv: ["sh", "-c"] }),
+			shell("t3e", { name: "bash", argv: ["bash", "-lc"] }),
+			shell("t3f", { name: "zsh", argv: ["zsh", "-ic"] }),
+			shell("t3g", { name: "fish", argv: ["fish", "--command=ls"] }),
+			shell("t3h", { name: "nu", argv: ["nu", "--commands"] }),
+			shell("t3i", { name: "zsh" }),
+			shell("t3j", { name: "zsh", argv: "zsh -l" }),
+			shell("t3k", { name: "zsh", argv: [] }),
+			shell("t3l", { name: "zsh", argv: ["zsh", 7] }),
+			shell("t3m", { name: null, argv: ["/bin/zsh", null] }),
+			shell("t3n", { name: "zsh", argv: ["/bin/zsh"] }),
+			shell("t3o", { name: "zsh", argv: ["/bin/zsh", "-l"] }),
+			shell("t3p", { name: null, argv: ["-zsh"] }),
+			shell("t3q", { name: "bash", argv: ["bash", "--norc", "-x", "-"] }),
+			shell("t3r", { name: "bash", argv: ["bash", "-cl"] }),
+			shell("t3s", { name: "bash", argv: [7] }),
+			shell("t3t", { name: "bash", argv: ["bash", "-C"] }),
+			shell("t3u", { name: "bash", argv: ["bash", "-lcx"] }),
+		]);
+		const { core } = await runningSessions(toolEnv, config());
+		expect(
+			core.terminals.map(({ address, holds }) => [address, holds]),
+		).toEqual([
+			["t3a", "unknown"],
+			["t3b", "unknown"],
+			["t3c", "unknown"],
+			["t3d", "unknown"],
+			["t3e", "unknown"],
+			["t3f", "unknown"],
+			["t3g", "unknown"],
+			["t3h", "unknown"],
+			["t3i", "unknown"],
+			["t3j", "unknown"],
+			["t3k", "unknown"],
+			["t3l", "unknown"],
+			["t3m", "unknown"],
+			["t3n", "shell"],
+			["t3o", "shell"],
+			["t3p", "shell"],
+			["t3q", "shell"],
+			["t3r", "unknown"],
+			["t3s", "unknown"],
+			["t3t", "shell"],
+			["t3u", "unknown"],
+		]);
+	});
+
+	test("coreEvidence leaves a name out of ended beside an open terminal of its label, in either order of core's list", () => {
+		const host: Host = {
+			kind: "core",
+			terminal: SELF_TERMINAL,
+			socket: "/scratch/core/hc.sock",
+			mismatch: false,
+		};
+		const record = (
+			address: string,
+			holds: CoreTerminal["holds"],
+			harness: CoreTerminal["harness"],
+		): CoreTerminal => ({
+			address,
+			name: null,
+			state: holds === "finished" ? "finished" : "live",
+			agent: holds === "agent",
+			holds,
+			harness,
+			session: "cdx-relaunched",
+			item: null,
+			workspace: null,
+			registryName: null,
+			parent: null,
+			parentState: null,
+			cwd: "/elsewhere",
+			status: holds === "agent" ? "working" : null,
+			kind: null,
+			msg: null,
+			turn: 0,
+			keep: false,
+			outlivesParent: false,
+		});
+		const finished = record("t7a", "finished", null);
+		const open = record("t7b", "agent", "claude");
+		for (const terminals of [
+			[finished, open],
+			[open, finished],
+		]) {
+			expect(
+				coreEvidence(host, {
+					available: true,
+					reason: null,
+					terminals,
+					others: 0,
+				}),
+			).toEqual({ available: true, ended: new Set() });
+		}
+	});
+
+	test("a labelled Codex terminal is Running at idle before its first turn and at done or idle after one", async () => {
+		const home = fixture({});
+		const codex = (address: string, state: string, turn: number) =>
+			terminal(address, {
+				labels: { "shepherd.session": `cdx-${address}` },
+				reported: true,
+				turn,
+				status: { app: "codex", state },
+				foreground: { argv: ["codex"], name: "codex", pid: 71000 },
+			});
+		const { toolEnv } = coreCase(home, [
+			codex("t4a", "idle", 0),
+			codex("t4b", "done", 1),
+			codex("t4c", "idle", 1),
+		]);
+		const { sessions } = await runningSessions(toolEnv, config());
+		expect(sessions.map(({ name, status }) => [name, status])).toEqual([
+			["cdx-t4a", "idle"],
+			["cdx-t4b", "done"],
+			["cdx-t4c", "idle"],
+		]);
+	});
+
+	test("a live record with no foreground or no pid, and no status, holds unknown", async () => {
+		const home = fixture({});
+		const label = (name: string) => ({ "shepherd.session": name });
+		const { foreground: _, ...noForeground } = terminal("t5a", {
+			labels: label("starting-1"),
+		});
+		const { toolEnv } = coreCase(home, [
+			noForeground,
+			terminal("t5b", { pid: null, labels: label("lost-1") }),
+			terminal("t5c", {
+				pid: null,
+				labels: label("lost-2"),
+				foreground: { argv: ["/bin/zsh", "-l"], name: "zsh", pid: null },
+			}),
+		]);
+		const { core } = await runningSessions(toolEnv, config());
+		expect(
+			core.terminals.map(({ address, holds }) => [address, holds]),
+		).toEqual([
+			["t5a", "unknown"],
+			["t5b", "unknown"],
+			["t5c", "unknown"],
 		]);
 	});
 

@@ -345,6 +345,315 @@ describe("liveReports on herdr-core", () => {
 		);
 	});
 
+	test("on core a listed Codex name that no terminal of this core carries is unchecked, not gone", async () => {
+		const { result, tree } = fixture({
+			"root/.shepherd/CURRENT.md": "## Live sessions\n- root-cdx-1 codex",
+			"home/.claude/sessions/.keep": "",
+		});
+		const home = join(result.root, "home");
+		const running = await onCore(home, []);
+		const report = liveReports(
+			tree.workspaces,
+			tree,
+			running,
+			home,
+			new Map(),
+		).byWorkspace.get(tree.root.name);
+
+		expect(report?.gone).toEqual([]);
+		expect(report?.unchecked.map(({ name, reason }) => [name, reason])).toEqual(
+			[["root-cdx-1", "no terminal of this core shows it running"]],
+		);
+		expect(report?.drift).toEqual([]);
+	});
+
+	test("with core's list unread a listed Claude name that is not running is unchecked, not gone", async () => {
+		const { result, tree } = fixture({
+			"root/.shepherd/CURRENT.md":
+				"## Live sessions\n- root-build-1\n- root-cdx-1 codex",
+			"home/.claude/sessions/.keep": "",
+		});
+		const home = join(result.root, "home");
+		const failedList = await onCore(home, [
+			{ ...terminal("t1b"), address: undefined },
+		]);
+		const proof = "the ancestor walk failed: operation not permitted";
+		const failedProof: RunningSessionsResult = {
+			sessions: [],
+			claude: available(),
+			herdr: { available: false, reason: "not inside Herdr" },
+			codex: { available: false, reason: proof },
+			core: { available: false, reason: proof, terminals: [] },
+			host: { kind: "none", reason: proof, mismatch: false },
+		};
+		for (const [running, reason] of [
+			[failedList, "terminal.list failed: a record has no address"],
+			[failedProof, proof],
+		] as const) {
+			const report = liveReports(
+				tree.workspaces,
+				tree,
+				running,
+				home,
+				new Map(),
+			).byWorkspace.get(tree.root.name);
+
+			expect(report?.gone).toEqual([]);
+			expect(
+				report?.unchecked.map(({ name, reason }) => [name, reason]),
+			).toEqual([
+				["root-build-1", reason],
+				["root-cdx-1", reason],
+			]);
+			expect(report?.drift).toEqual([]);
+		}
+	});
+
+	test("with core's list unread a live Claude name, a subagent and an unavailable registry keep their answers", async () => {
+		const live = fixture({
+			"root/.shepherd/CURRENT.md":
+				"## Live sessions\n- root-build-1\n- root-helper-1 subagent",
+			"home/.claude/sessions/4242.json": JSON.stringify({
+				pid: 4242,
+				name: "root-build-1",
+				cwd: "/repos/tool",
+				status: "busy",
+			}),
+		});
+		const liveHome = join(live.result.root, "home");
+		const unread = { ...terminal("t1b"), address: undefined };
+		const report = liveReports(
+			live.tree.workspaces,
+			live.tree,
+			await onCore(liveHome, [unread], [4242]),
+			liveHome,
+			new Map(),
+		).byWorkspace.get(live.tree.root.name);
+		expect(report?.ok).toEqual(["root-build-1"]);
+		expect(report?.unchecked.map(({ name, reason }) => [name, reason])).toEqual(
+			[["root-helper-1", "subagent"]],
+		);
+
+		const blind = fixture({
+			"root/.shepherd/CURRENT.md": "## Live sessions\n- root-build-1",
+		});
+		const blindHome = join(blind.result.root, "home");
+		const unregistered = liveReports(
+			blind.tree.workspaces,
+			blind.tree,
+			await onCore(blindHome, [unread]),
+			blindHome,
+			new Map(),
+		).byWorkspace.get(blind.tree.root.name);
+		expect(
+			unregistered?.unchecked.map(({ name, reason }) => [name, reason]),
+		).toEqual([["root-build-1", "Claude session registry not found"]]);
+	});
+
+	test("on core with the list read a listed Claude name the registry does not show and no terminal carries is gone", async () => {
+		const { result, tree } = fixture({
+			"root/.shepherd/CURRENT.md": "## Live sessions\n- root-build-1",
+			"home/.claude/sessions/.keep": "",
+		});
+		const home = join(result.root, "home");
+		const report = liveReports(
+			tree.workspaces,
+			tree,
+			await onCore(home, []),
+			home,
+			new Map(),
+		).byWorkspace.get(tree.root.name);
+
+		expect(report?.gone.map(({ name }) => name)).toEqual(["root-build-1"]);
+		expect(report?.unchecked).toEqual([]);
+		expect(report?.drift.map(({ code, name }) => [code, name])).toEqual([
+			["session-gone", "root-build-1"],
+		]);
+	});
+
+	test("on core a listed Codex name is gone only when a terminal labelled with it has finished or holds a shell", async () => {
+		const names = [
+			"root-cdx-otherapp",
+			"root-cdx-noapp",
+			"root-cdx-finished",
+			"root-cdx-shell",
+			"root-cdx-quiet",
+			"root-cdx-finished-other",
+			"root-cdx-shell-noapp",
+			"root-cdx-finished-quiet",
+			"root-cdx-shell-quiet",
+		];
+		const { result, tree } = fixture({
+			"root/.shepherd/CURRENT.md": `## Live sessions\n${names.map((name) => `- ${name} codex`).join("\n")}`,
+			"home/.claude/sessions/.keep": "",
+		});
+		const home = join(result.root, "home");
+		const labelled = (
+			address: string,
+			name: string,
+			fields: Record<string, unknown> = {},
+		) =>
+			terminal(address, {
+				cwd: "/repos/tool",
+				labels: { "shepherd.session": name },
+				...fields,
+			});
+		const finished = { state: "finished", foreground: undefined };
+		const quiet = {
+			foreground: { argv: ["codex"], name: "codex", pid: 71000 },
+		};
+		const claudeApp = { status: { app: "claude-code", state: "working" } };
+		const noApp = { status: { state: "working" } };
+		const running = await onCore(home, [
+			labelled("t2a", "root-cdx-otherapp", claudeApp),
+			labelled("t2b", "root-cdx-noapp", noApp),
+			labelled("t2c", "root-cdx-finished", finished),
+			labelled("t2d", "root-cdx-shell"),
+			labelled("t2e", "root-cdx-quiet", quiet),
+			labelled("t2f", "root-cdx-finished-other", finished),
+			labelled("t2g", "root-cdx-finished-other", claudeApp),
+			labelled("t2h", "root-cdx-shell-noapp"),
+			labelled("t2i", "root-cdx-shell-noapp", noApp),
+			labelled("t2j", "root-cdx-finished-quiet", finished),
+			labelled("t2k", "root-cdx-finished-quiet", quiet),
+			labelled("t2l", "root-cdx-shell-quiet"),
+			labelled("t2m", "root-cdx-shell-quiet", quiet),
+		]);
+		const report = liveReports(
+			tree.workspaces,
+			tree,
+			running,
+			home,
+			new Map(),
+		).byWorkspace.get(tree.root.name);
+
+		const none = "no terminal of this core shows it running";
+		expect(report?.gone.map(({ name }) => name)).toEqual([
+			"root-cdx-finished",
+			"root-cdx-shell",
+		]);
+		expect(report?.unchecked.map(({ name, reason }) => [name, reason])).toEqual(
+			[
+				["root-cdx-otherapp", none],
+				["root-cdx-noapp", none],
+				["root-cdx-quiet", "its terminal t2e reports no status"],
+				["root-cdx-finished-other", none],
+				["root-cdx-shell-noapp", none],
+				["root-cdx-finished-quiet", "its terminal t2k reports no status"],
+				["root-cdx-shell-quiet", "its terminal t2m reports no status"],
+			],
+		);
+		expect(report?.drift.map(({ code, name }) => [code, name])).toEqual([
+			["session-gone", "root-cdx-finished"],
+			["session-gone", "root-cdx-shell"],
+		]);
+	});
+
+	test("a listed Codex name is not running for an unlabelled Codex, which stays Running and unlisted", async () => {
+		const { result, tree } = fixture({
+			"root/.shepherd/CURRENT.md": "## Live sessions\n- root-cdx-1 codex",
+			"home/.claude/sessions/.keep": "",
+		});
+		const home = join(result.root, "home");
+		const running = await onCore(home, [
+			terminal("t2c", {
+				cwd: "/repos/tool",
+				status: { app: "codex", state: "working" },
+				foreground: { argv: ["codex"], name: "codex", pid: 71000 },
+			}),
+		]);
+		const reports = liveReports(
+			tree.workspaces,
+			tree,
+			running,
+			home,
+			new Map(),
+		);
+		const report = reports.byWorkspace.get(tree.root.name);
+
+		expect(running.sessions.map(({ name }) => name)).toEqual([
+			"codex t2c (unnamed)",
+		]);
+		expect(reports.unattributed.map(({ name }) => name)).toEqual([
+			"codex t2c (unnamed)",
+		]);
+		expect(report?.gone).toEqual([]);
+		expect(report?.unchecked.map(({ name, reason }) => [name, reason])).toEqual(
+			[["root-cdx-1", "no terminal of this core shows it running"]],
+		);
+		expect(report?.drift).toEqual([]);
+	});
+
+	test("a harness behind a wrapper shell is unchecked until its first status, never gone", async () => {
+		const traces = [
+			{
+				listed: "root-build-1",
+				app: "claude-code",
+				argv: [
+					"sh",
+					"-c",
+					'cd . ; claude --permission-mode auto "Say hi and stop."',
+				],
+			},
+			{
+				listed: "root-cdx-1 codex",
+				app: "codex",
+				argv: [
+					"sh",
+					"-c",
+					"cd . ; CODEX_HOME='/scratch/codex-home' codex --no-daemon -s workspace-write -a never 'Say ready and stop.'",
+				],
+			},
+		];
+		for (const { listed, app, argv } of traces) {
+			const { result, tree } = fixture({
+				"root/.shepherd/CURRENT.md": `## Live sessions\n- ${listed}`,
+				"home/.claude/sessions/.keep": "",
+			});
+			const home = join(result.root, "home");
+			const name = listed.split(" ")[0] ?? "";
+			const { foreground: _, ...started } = terminal("t9", {
+				cwd: "/repos/tool",
+				labels: { "shepherd.session": name },
+				reported: false,
+			});
+			const wrapped = {
+				...started,
+				foreground: { name: "bash", pid: 71000, argv },
+			};
+			const reporting = {
+				...wrapped,
+				reported: true,
+				status: { app, state: "working" },
+			};
+			for (const record of [started, wrapped]) {
+				const running = await onCore(home, [record]);
+				expect(running.core.terminals.map(({ holds }) => holds)).toEqual([
+					"unknown",
+				]);
+				const report = liveReports(
+					tree.workspaces,
+					tree,
+					running,
+					home,
+					new Map(),
+				).byWorkspace.get(tree.root.name);
+				expect(report?.gone).toEqual([]);
+				expect(
+					report?.unchecked.map(({ name, reason }) => [name, reason]),
+				).toEqual([[name, "its terminal t9 reports no status"]]);
+				expect(report?.drift).toEqual([]);
+			}
+			const running = await onCore(home, [reporting]);
+			expect(running.core.terminals.map(({ holds }) => holds)).toEqual([
+				"agent",
+			]);
+			if (app === "codex") {
+				expect(running.sessions.map(({ name }) => name)).toEqual([name]);
+			}
+		}
+	});
+
 	test("ORPHANED's blind spot: a delegate launched in the workspace folder counts as a Shepherd present", async () => {
 		const { result, tree } = fixture({
 			"root/.shepherd/CURRENT.md": "## Live sessions\n- build-1 codex",

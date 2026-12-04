@@ -1915,6 +1915,79 @@ describe("tool query sessions on herdr-core", () => {
 		}
 	});
 
+	test("with core's list unread a listed Claude name that is not running gives no session-gone", async () => {
+		const fixture = sessionsTree({
+			"root/a/.shepherd/CURRENT.md":
+				"## Live sessions\n- ws-build-1: delegate\n- ws-cdx-1: Codex delegate\n",
+		});
+		fixture.register([{ pid: 301, name: "b-1013", cwd: fixture.b }]);
+		for (const options of [
+			{
+				parentPid: async () => {
+					throw new Error("operation not permitted");
+				},
+			},
+			{
+				list: async () => {
+					throw new Error("scratch: the reply is too long");
+				},
+			},
+		]) {
+			const { env } = coreEnv(fixture, fixture.a, [], {
+				...options,
+				alive: [301],
+			});
+			const { json } = await query(["sessions"], env);
+			expect(json.core.available).toBeFalse();
+			expect(json.drift).toEqual([]);
+		}
+	});
+
+	test("a parent that is a wrapper shell reports no status, a bare one holds a shell", async () => {
+		const fixture = sessionsTree();
+		const child = (address: string, parent: string) =>
+			coreTerminal(address, {
+				cwd: fixture.a,
+				parent,
+				labels: { "shepherd.session": `ws-${address}` },
+				status: { app: "codex", state: "idle" },
+			});
+		const { env } = coreEnv(fixture, fixture.a, [
+			coreTerminal("p1", {
+				foreground: {
+					argv: ["sh", "-c", "cd . ; codex --no-daemon 'Say ready.'"],
+					name: "bash",
+					pid: 71000,
+				},
+			}),
+			coreTerminal("p2"),
+			child("c1", "p1"),
+			child("c2", "p2"),
+		]);
+		const { json } = await query(["sessions"], env);
+		expect(
+			json.core.terminals.map(
+				({
+					address,
+					parentState,
+				}: {
+					address: string;
+					parentState: string | null;
+				}) => [address, parentState],
+			),
+		).toEqual([
+			["c1", "unknown"],
+			["c2", "shell"],
+		]);
+		const { text } = await runTool(["query", "sessions"], {}, env);
+		expect(
+			text
+				.split("\n")
+				.filter((line) => line.startsWith("core codex"))
+				.map((line) => line.split("(unlisted, prefix)")[1]),
+		).toEqual([" (parent p1 reports no status)", " (parent p2 holds a shell)"]);
+	});
+
 	test("with no host both host lines are unavailable and each adds a problem", async () => {
 		const fixture = sessionsTree();
 		fixture.register([{ ...SHEPHERD, cwd: fixture.a }]);
@@ -1957,6 +2030,70 @@ describe("tool query sessions on herdr-core", () => {
 		expect((await runTool(["query", "sessions"], {}, env)).text).not.toContain(
 			"core:",
 		);
+	});
+
+	test("on the TUI a listed Claude name and a listed Codex name that are not running each give session-gone", async () => {
+		const fixture = sessionsTree({
+			"root/a/.shepherd/CURRENT.md":
+				"## Live sessions\n- ws-build-1: delegate\n- ws-cdx-1: Codex delegate\n",
+		});
+		fixture.register([{ pid: 301, name: "b-1013", cwd: fixture.b }]);
+		const { env } = fixture.sessionsEnv(fixture.a, {
+			agents: [],
+			alive: [301],
+		});
+		const { json } = await query(["sessions"], env);
+		expect(json.host).toBe("tui");
+		expect(json.claude.available).toBeTrue();
+		expect(
+			json.listed.map(({ name, codex }: { name: string; codex: boolean }) => [
+				name,
+				codex,
+			]),
+		).toEqual([
+			["ws-build-1", false],
+			["ws-cdx-1", true],
+		]);
+		expect(
+			json.drift.map(({ code, name }: { code: string; name: string }) => [
+				code,
+				name,
+			]),
+		).toEqual([
+			["session-gone", "ws-build-1"],
+			["session-gone", "ws-cdx-1"],
+		]);
+	});
+
+	test("with core's list read a listed Codex name no terminal carries gives no session-gone, one whose terminal has finished does", async () => {
+		const fixture = sessionsTree({
+			"root/a/.shepherd/CURRENT.md":
+				"## Live sessions\n- ws-cdx-1: Codex delegate\n- ws-cdx-2: Codex delegate\n",
+		});
+		fixture.register([{ pid: 301, name: "b-1013", cwd: fixture.b }]);
+		const { env } = coreEnv(
+			fixture,
+			fixture.a,
+			[
+				coreTerminal("t6a", {
+					cwd: fixture.a,
+					state: "finished",
+					labels: { "shepherd.session": "ws-cdx-2" },
+					foreground: undefined,
+				}),
+			],
+			{ alive: [301] },
+		);
+		const { json } = await query(["sessions"], env);
+		expect(json.host).toBe("core");
+		expect(json.core.available).toBeTrue();
+		expect(json.claude.available).toBeTrue();
+		expect(
+			json.drift.map(({ code, name }: { code: string; name: string }) => [
+				code,
+				name,
+			]),
+		).toEqual([["session-gone", "ws-cdx-2"]]);
 	});
 });
 
