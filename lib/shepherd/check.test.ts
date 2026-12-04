@@ -14,6 +14,7 @@ import {
 } from "./config";
 import { contentHash } from "./current-prev";
 import { dueWork } from "./due";
+import type { Host } from "./host";
 import {
 	LockError,
 	lockFs,
@@ -1539,4 +1540,32 @@ describe("fix round checks", () => {
 			[4, `promise due 2026-09-27 (8 days ago)${DECISION_TAIL}`],
 		]);
 	});
+});
+
+// `tool check` counts the opening for the caller's terminal host: on the
+// TUI the header's seven word host line and the Herdr module are counted,
+// so an opening fewer than seven words under its mark without the line is
+// over it; outside both hosts the same mark is far off.
+test("checkWorkspace on the TUI warns of an opening the host line carries past its mark", () => {
+	const { tree, workspace } = fixture();
+	const tui: Host = { kind: "tui", pane: "w3:p12", mismatch: false };
+	const opening = (host: Host | undefined, mark: number) =>
+		checkWorkspace(
+			workspace,
+			tree,
+			config({ marks: { ...DEFAULT_MARKS, opening: mark } }),
+			TODAY,
+			undefined,
+			undefined,
+			host,
+		)
+			.filter(({ code }) => code === "opening-over-mark")
+			.map(({ message }) => message);
+	const opens = 5188;
+	expect(opening(tui, opens - 3)).toEqual([
+		expect.stringContaining(
+			`a session opens with ${opens} words (prompt 5166, session-start files 22)`,
+		),
+	]);
+	expect(opening(undefined, opens - 3)).toEqual([]);
 });

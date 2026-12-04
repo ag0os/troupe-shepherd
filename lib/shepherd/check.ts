@@ -11,6 +11,7 @@ import { dayOf, daysBetween, localDate } from "./dates";
 import { agePhrase, DECISION_TAIL, dueWork } from "./due";
 import { currentPromises, entryFields } from "./entry-fields";
 import { findingCollector } from "./findings";
+import type { Host } from "./host";
 import { LockError, lockStatus } from "./lock";
 import { moduleCatalog } from "./module-resolution";
 import { currentItems, updatedName } from "./query-items";
@@ -93,7 +94,12 @@ function referenceLabel(label: string): string {
 	return label.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
-/** Check one workspace's state files, modules, memories and docs. */
+/**
+ * Check one workspace's state files, modules, memories and docs. `host` is
+ * the caller's terminal host: the modules are checked and the opening is
+ * counted as a launch there would compose them. Outside both hosts when
+ * absent.
+ */
 export function checkWorkspace(
 	workspace: Workspace,
 	tree: WorkspaceTree,
@@ -101,6 +107,7 @@ export function checkWorkspace(
 	today: Date,
 	home?: string,
 	toolEnv?: ToolEnv,
+	host?: Host,
 ): Finding[] {
 	const { findings, add } = findingCollector(workspace);
 
@@ -456,7 +463,13 @@ export function checkWorkspace(
 		);
 	}
 
-	const catalog = moduleCatalog(workspace.dir, undefined, true);
+	const catalog = moduleCatalog(
+		workspace.dir,
+		undefined,
+		true,
+		undefined,
+		host?.kind,
+	);
 	findings.push(...checkModules(workspace, tree, config, catalog));
 
 	for (const link of symlinksUnder(workspace.state)) {
@@ -621,6 +634,7 @@ export function checkWorkspace(
 		},
 		probe,
 		today,
+		host,
 	);
 	if (promptProblem) {
 		add(

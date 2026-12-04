@@ -1,6 +1,7 @@
 import { checkWorkspace, type Finding } from "./check";
 import { CLEAN_WORDS, RECONCILE_WORDS } from "./checkpoint";
 import type { Config } from "./config";
+import type { Host } from "./host";
 import type { ToolEnv } from "./sessions";
 import { collectStart, type StartData } from "./start-collect";
 import { words } from "./text";
@@ -130,13 +131,16 @@ export function startJson(data: StartData, findings: Finding[]) {
 	};
 }
 
-/** Collect, check once, then render the requested startup form. */
+/**
+ * Collect, check once, then render the requested startup form. `host` is the
+ * caller's terminal host, for the opening count; outside both when absent.
+ */
 export function runStart(
 	workspace: Workspace,
 	tree: WorkspaceTree,
 	toolEnv: ToolEnv,
 	config: Config,
-	options: { budget?: number; json: boolean; today: Date },
+	options: { budget?: number; json: boolean; today: Date; host?: Host },
 ): { code: 0; text: string } {
 	const data = collectStart(
 		workspace,
@@ -152,6 +156,7 @@ export function runStart(
 		options.today,
 		toolEnv.home,
 		toolEnv,
+		options.host,
 	);
 	return {
 		code: 0,

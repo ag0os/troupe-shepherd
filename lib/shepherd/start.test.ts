@@ -18,6 +18,7 @@ import {
 import { loadConfig } from "./config";
 import { recordFreshness } from "./freshness";
 import { TEMPLATES } from "./guides";
+import type { Host } from "./host";
 import { renderStart, runStart, startJson } from "./start";
 import { collectStart } from "./start-collect";
 import { fakeToolEnv, makeTree } from "./test-support";
@@ -747,4 +748,32 @@ test("due work leaves a certified verdict CLEAN", () => {
 	const f = fixture({ "CURRENT.md": DUE_CURRENT });
 	f.certify();
 	expect(started(f).json.verdict).toBe("CLEAN");
+});
+
+/**
+ * `tool start` counts the prompt of the caller's verified host: on the TUI the
+ * header's `- Terminal host:` line (seven words with a pane id) is counted, so
+ * an opening fewer than seven words under its mark without that line is over.
+ */
+test("tool start on the TUI counts the Terminal host line toward the opening mark", () => {
+	const { tree, workspace, env, config } = fixture();
+	const tui: Host = { kind: "tui", pane: "w3:p12", mismatch: false };
+	const today = new Date(2026, 9, 5);
+	// Without its seven word host line this TUI opening is 5198, under the mark.
+	const opens = 5205;
+	const marked = { ...config, marks: { ...config.marks, opening: opens - 3 } };
+	const findings = (host?: Host) =>
+		(
+			JSON.parse(
+				runStart(workspace, tree, env, marked, { json: true, today, host })
+					.text,
+			).findings as { code: string; message: string }[]
+		).filter(({ code }) => code === "opening-over-mark");
+	expect(findings(tui).map(({ message }) => message)).toEqual([
+		expect.stringContaining(
+			`a session opens with ${opens} words (prompt 5165, session-start files 40)`,
+		),
+	]);
+	// Without a host the launcher would compose no Herdr module: far under.
+	expect(findings()).toEqual([]);
 });
