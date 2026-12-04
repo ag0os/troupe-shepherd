@@ -63,7 +63,7 @@ function silentReason(address: string): string {
 export const NO_CORE_TERMINAL = "no terminal of this core shows it running";
 
 /** Whether an unchecked reason is a silent terminal's. */
-export function isSilentReason(reason: string): boolean {
+function isSilentReason(reason: string): boolean {
 	return /^its terminal \S+ reports no status$/.test(reason);
 }
 
