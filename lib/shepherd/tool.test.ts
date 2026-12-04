@@ -1727,4 +1727,31 @@ describe("the caller's terminal host in start, check and check --context", () =>
 		expect(status.code).toBe(0);
 		expect(requests).toEqual(["terminal.get", "terminal.list"]);
 	});
+
+	// `tool archive` counts no prompt, so it proves no host: with core's
+	// variables set it sends no request.
+	test("archive with core's variables sends no core request", async () => {
+		const requests: string[] = [];
+		const base = single({});
+		const toolEnv = {
+			...base,
+			env: {
+				HC_TERMINAL_ID: "t7",
+				HC_TERMINAL_SOCKET: join(base.home, "core.sock"),
+			},
+			coreRequest: async (
+				_socket: string,
+				method: string,
+			): Promise<CoreReply> => {
+				requests.push(method);
+				throw new Error("no core request may be sent");
+			},
+			parentPid: async (): Promise<number> => {
+				throw new Error("no ancestor walk may run");
+			},
+		};
+		const archive = await runTool(["archive"], {}, toolEnv);
+		expect(archive.code).toBe(0);
+		expect(requests).toEqual([]);
+	});
 });
