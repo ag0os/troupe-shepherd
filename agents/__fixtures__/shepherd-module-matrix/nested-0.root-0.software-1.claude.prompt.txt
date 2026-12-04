@@ -325,6 +325,7 @@ Coordinate this workspace.
 - Backend: claude-cli
 - Model: backend default (unknown); handoff ceiling: 45% of context window; delegates: Claude 45%, Codex 80%, other backends 45%
 - Session name: workspace-1002 (set by the launcher: use it as it stands in CURRENT.md and in messages, do not rename yourself)
+- Terminal host: Herdr (TUI), pane w1:p1
 - Enclosing workspace: <workspace-fixture>/parent (inherited integrations: none)
 - Workspaces beneath: none within 3 levels
 - Gated modules loaded: software

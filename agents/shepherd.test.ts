@@ -34,6 +34,7 @@ import {
 import { PROMPT_SEPARATOR } from "troupe/declaration";
 import { executeAgent, previewAgent } from "troupe/runtime";
 import { installFakeClis, readRecords } from "troupe/testing";
+import { runDoctor } from "../lib/shepherd/doctor";
 import { parseModule } from "../lib/shepherd/module-format";
 import type { ToolEnv } from "../lib/shepherd/sessions";
 import { fakeToolEnv, makeTree } from "../lib/shepherd/test-support";
@@ -59,10 +60,14 @@ const MODULE = (name: string) =>
 		? "packages/software/MODULE.md"
 		: `system-prompts/shepherd/integrations/${name}.md`;
 
-/** What every launch gets first: core, then the two modules that check themselves. */
+/**
+ * What every launch gets first: core, then inter-agent messaging, which checks
+ * its own availability. `testToolEnv` has an empty environment, a session
+ * outside both terminal hosts, so no host module loads in this file's
+ * launches unless a case gives a host's variables.
+ */
 const ALWAYS_LAYERS = [
 	"system-prompts/shepherd/core.md",
-	MODULE("herdr"),
 	MODULE("inter-agent"),
 ];
 
@@ -186,12 +191,16 @@ interface Envelope {
 }
 
 /** `--show-prompt` through the runner's preview; preparation runs no command. */
-async function preview(argv: string[], cwd: string): Promise<Envelope> {
+async function preview(
+	argv: string[],
+	cwd: string,
+	ext: typeof extension = extension,
+): Promise<Envelope> {
 	const outcome = parseCli(spec(), [...argv, "--show-prompt"], { cwd });
 	if (outcome.kind !== "run") throw new Error("unexpected help");
 	let out = "";
 	let stderr = "";
-	const code = await previewAgent(spec(), extension, outcome.invocation, {
+	const code = await previewAgent(spec(), ext, outcome.invocation, {
 		stdout: (chunk) => {
 			out += chunk;
 		},
@@ -272,6 +281,7 @@ async function execute(
 	argv: string[],
 	cwd: string,
 	env: Record<string, string> = {},
+	ext: typeof extension = extension,
 ): Promise<Execution> {
 	const base = join(root, `run-${counter++}`);
 	const bin = join(base, "bin");
@@ -283,7 +293,7 @@ async function execute(
 	const outcome = parseCli(spec(), argv, { cwd });
 	if (outcome.kind !== "run") throw new Error("unexpected help");
 	const result: Execution = { code: 0, stdout: "", stderr: "", records: [] };
-	result.code = await executeAgent(spec(), extension, outcome.invocation, {
+	result.code = await executeAgent(spec(), ext, outcome.invocation, {
 		stdout: (chunk) => {
 			result.stdout += chunk;
 		},
@@ -508,7 +518,7 @@ describe("characterization fixtures from the legacy launcher (AC #4, B-008)", ()
 		const header = (parts.at(-1) ?? "").replace(
 			/^- Enclosing workspace: .*$/m,
 			(line) =>
-				`${line}\n- Workspaces beneath: none within 3 levels\n- Gated modules loaded: ${/\(inherited integrations: (?!none\))/.test(line) ? "nested" : "none"}`,
+				`- Terminal host: none\n${line}\n- Workspaces beneath: none within 3 levels\n- Gated modules loaded: ${/\(inherited integrations: (?!none\))/.test(line) ? "nested" : "none"}`,
 		);
 		const modules = parts
 			.slice(LEGACY_BASE_LAYERS, -1)
@@ -1107,7 +1117,7 @@ describe("composition order (B-008, AC #1)", () => {
 		expect(systemPrompt).not.toContain("not a module");
 	});
 
-	test("an uninitiated workspace says so and still gets core and the two always-loaded modules", async () => {
+	test("an uninitiated workspace says so and still gets core and the always-loaded module", async () => {
 		const { cwd } = build("uninitiated");
 		const { systemPrompt } = await preview([], cwd);
 		expect(systemPrompt).toContain(
@@ -1150,6 +1160,7 @@ describe("composition order (B-008, AC #1)", () => {
 					...(backend === "codex"
 						? [`- Codex home: ${join(root, "home", ".codex")} (Codex default)`]
 						: []),
+					"- Terminal host: none",
 					"- Enclosing workspace: none",
 					"- Workspaces beneath: none within 3 levels",
 					"- Gated modules loaded: none",
@@ -1286,7 +1297,6 @@ describe("launcher-gated modules", () => {
 						.map((part) => part.split("\n", 1)[0] ?? "");
 					expect(titles.slice(0, ALWAYS_LAYERS.length)).toEqual([
 						"# Shepherd",
-						"# Integration: Herdr",
 						"# Integration: Inter agent messaging",
 					]);
 					const gated = Object.values(GATED_TITLES);
@@ -2538,3 +2548,630 @@ describe("package tools at launch (O14, O15, O16)", () => {
 		}
 	});
 });
+
+type Seams = Partial<Pick<ToolEnv, "coreRequest" | "parentPid" | "runCommand">>;
+
+/** A TUI pane's variables, with a made up pane id. */
+const TUI_ENV = {
+	TERM_PROGRAM: "herdr",
+	HERDR_ENV: "1",
+	HERDR_PANE_ID: "w3:p12",
+};
+
+/**
+ * The extension with a `ToolEnv` of the test's own: `env` is the only
+ * environment it sees, never this process's, and `seams` are the core seams.
+ */
+function hostExtension(
+	env: Record<string, string>,
+	seams: Seams = {},
+): typeof extension {
+	return {
+		prepare: (ctx: PrepareContext) =>
+			shepherd.prepare(ctx, { ...testToolEnv(ctx), env, ...seams }),
+	};
+}
+
+describe("terminal host on the header", () => {
+	// The header names the host after the launcher's own lines, once.
+	test("the TUI header has a Terminal host line", async () => {
+		const { cwd } = build("plain");
+		for (const backend of BACKENDS) {
+			const { systemPrompt } = await preview(
+				["--backend", backend],
+				cwd,
+				hostExtension(TUI_ENV),
+			);
+			const lines = (systemPrompt.split(PROMPT_SEPARATOR).at(-1) ?? "").split(
+				"\n",
+			);
+			expect(lines.filter((l) => l.startsWith("- Terminal host:"))).toEqual([
+				"- Terminal host: Herdr (TUI), pane w3:p12",
+			]);
+			expect(lines.indexOf("- Terminal host: Herdr (TUI), pane w3:p12")).toBe(
+				lines.indexOf("- Enclosing workspace: none") - 1,
+			);
+		}
+	});
+
+	// Only the matching host module loads: outside both hosts, none.
+	test("a session outside both hosts loads no Herdr module", async () => {
+		const { cwd } = build("plain");
+		const herdr =
+			parseModule(text(MODULE("herdr")), "herdr.md").body ?? "unparsed";
+		for (const backend of BACKENDS) {
+			const { systemPrompt } = await preview(["--backend", backend], cwd);
+			expect(systemPrompt).not.toContain("# Integration: Herdr\n");
+			expect(systemPrompt).not.toContain(herdr);
+		}
+	});
+
+	// Every form of the line, each in its place: TUI with and without a pane,
+	// core, none, none with a reason (a two line ps error is one line), and
+	// the tail when both hosts' variables are set.
+	test("each form of the Terminal host line, once and before the enclosing workspace", async () => {
+		const { cwd } = build("plain");
+		const core = { HC_TERMINAL_ID: "t7", HC_TERMINAL_SOCKET: socketPath() };
+		const tail =
+			"; both Herdr and herdr-core variables are set here (shepherd tool doctor says how to clear that)";
+		const cases: [Record<string, string>, Seams, string][] = [
+			[TUI_ENV, refuseSeams(), "Herdr (TUI), pane w3:p12"],
+			[
+				{ TERM_PROGRAM: "herdr", HERDR_ENV: "1" },
+				refuseSeams(),
+				"Herdr (TUI), pane unknown",
+			],
+			[core, proofSeams(process.pid), "herdr-core, terminal t7"],
+			[{}, refuseSeams(), "none"],
+			[
+				core,
+				proofSeams(999_999, async () => 1),
+				"none (HC_TERMINAL_ID is set: this process does not run inside terminal t7)",
+			],
+			[
+				core,
+				rejectingSeams(),
+				"none (HC_TERMINAL_ID is set: no core socket answered)",
+			],
+			[
+				core,
+				proofSeams(999_999, async () => {
+					throw new Error("ps: first line\n  second line");
+				}),
+				"none (HC_TERMINAL_ID is set: the ancestor walk failed: ps: first line second line)",
+			],
+			[
+				{ ...TUI_ENV, HC_TERMINAL_ID: "t7" },
+				refuseSeams(),
+				`Herdr (TUI), pane w3:p12${tail}`,
+			],
+			[
+				{ ...core, HERDR_ENV: "1", TERM_PROGRAM: "ghostty" },
+				proofSeams(process.pid),
+				`herdr-core, terminal t7${tail}`,
+			],
+		];
+		for (const [env, seams, expected] of cases)
+			for (const backend of BACKENDS) {
+				const envelope = await preview(
+					["--backend", backend],
+					cwd,
+					hostExtension(env, seams),
+				);
+				expect({ code: envelope.code, stderr: envelope.stderr }).toEqual({
+					code: 0,
+					stderr: "",
+				});
+				expect(hostLines(envelope.systemPrompt)).toEqual([
+					`- Terminal host: ${expected}`,
+				]);
+			}
+	});
+
+	// A resume and a fork compose for the host this launch runs in, with the
+	// line once in its place; a preview prints no notice.
+	test("a resume and a fork preview carry the Terminal host line once", async () => {
+		const { cwd } = build("plain");
+		for (const argv of RESUMES)
+			for (const [env, seams, expected] of [
+				[TUI_ENV, refuseSeams(), "Herdr (TUI), pane w3:p12"],
+				[
+					{ HC_TERMINAL_ID: "t7", HC_TERMINAL_SOCKET: socketPath() },
+					proofSeams(process.pid),
+					"herdr-core, terminal t7",
+				],
+				[{}, refuseSeams(), "none"],
+			] as const) {
+				const envelope = await preview(argv, cwd, hostExtension(env, seams));
+				expect({ code: envelope.code, stderr: envelope.stderr }).toEqual({
+					code: 0,
+					stderr: "",
+				});
+				expect(envelope.text).toStartWith("Backend: ");
+				expect(envelope.text).not.toContain("shepherd: terminal host:");
+				expect(hostLines(envelope.systemPrompt)).toEqual([
+					`- Terminal host: ${expected}`,
+				]);
+				expect(envelope.systemPrompt).not.toMatch(/^- Session name:/m);
+			}
+	});
+
+	// With HC_TERMINAL_ID unset `prepare` stays synchronous: it asks no
+	// socket and runs no command, so seams that throw are never reached.
+	test("prepare without HC_TERMINAL_ID returns its result, not a promise, and calls no seam", () => {
+		const { cwd } = build("plain");
+		for (const env of [TUI_ENV, {}])
+			for (const backend of BACKENDS) {
+				const ctx = context(backend, cwd);
+				const result = shepherd.prepare(ctx, {
+					...testToolEnv(ctx),
+					env,
+					...refuseSeams(),
+				});
+				expect(result).not.toBeInstanceOf(Promise);
+				expect(result).toHaveProperty("systemPromptFragments");
+			}
+	});
+
+	// A refused launch contacts no core: every usage refusal comes before
+	// detection, so with HC_TERMINAL_ID set no seam is called.
+	test("a refused launch with HC_TERMINAL_ID set calls no seam", async () => {
+		const { cwd } = build("plain");
+		const calls: string[] = [];
+		const counting: Seams = {
+			coreRequest: async (_socket, method) => {
+				calls.push(method);
+				throw new Error("no core request may be sent");
+			},
+			parentPid: async (pid) => {
+				calls.push(`parent of ${pid}`);
+				throw new Error("no ancestor walk may run");
+			},
+			runCommand: async ({ argv }) => {
+				calls.push(argv.join(" "));
+				throw new Error("no command may run");
+			},
+		};
+		const env = { HC_TERMINAL_ID: "t7", HC_TERMINAL_SOCKET: socketPath() };
+		for (const [argv, code, stderr] of [
+			[
+				["--print"],
+				1,
+				'Print mode requires a prompt: shepherd --print "..."\n',
+			],
+			[
+				["--name", "x", "--", "--resume", "y"],
+				2,
+				"a resumed session keeps its name; rename it from inside the session\n",
+			],
+		] as const) {
+			const run = await execute(
+				[...argv],
+				cwd,
+				{},
+				hostExtension(env, counting),
+			);
+			expect(run).toEqual({ code, stdout: "", stderr, records: [] });
+		}
+		expect(calls).toEqual([]);
+	});
+
+	// A failed proof never blocks a launch: the host is none, with the reason.
+	test("a launch whose core does not answer composes, exits 0 and names the reason", async () => {
+		const { cwd } = build("plain");
+		const run = await execute(
+			["hello"],
+			cwd,
+			{},
+			hostExtension(
+				{ HC_TERMINAL_ID: "t7", HC_TERMINAL_SOCKET: socketPath() },
+				rejectingSeams(),
+			),
+		);
+		expect({ code: run.code, stdout: run.stdout, stderr: run.stderr }).toEqual({
+			code: 0,
+			stdout: "",
+			stderr: "",
+		});
+		const argv = run.records[0]?.argv ?? [];
+		const prompt = argv[argv.indexOf("--append-system-prompt") + 1] ?? "";
+		expect(hostLines(prompt)).toEqual([
+			"- Terminal host: none (HC_TERMINAL_ID is set: no core socket answered)",
+		]);
+	});
+
+	// In each of the eight environments the header, the host module loaded,
+	// that module's own Availability test and doctor's host:variables line
+	// agree with the rule: none refuses the host the rule selected, and none
+	// names a host the rule did not select without saying so.
+	describe("the eight environments agree", () => {
+		const sock = () => ({ HC_TERMINAL_SOCKET: socketPath() });
+		const tail =
+			"; both Herdr and herdr-core variables are set here (shepherd tool doctor says how to clear that)";
+		const both =
+			"both Herdr TUI and herdr-core variables are set (HERDR_ENV=1 and HC_TERMINAL_ID)";
+		const rows: {
+			name: string;
+			env: () => Record<string, string>;
+			seams: () => Seams;
+			header: string;
+			herdr: boolean;
+			doctor: [string, string];
+		}[] = [
+			{
+				name: "TUI only",
+				env: () => ({
+					TERM_PROGRAM: "herdr",
+					HERDR_ENV: "1",
+					HERDR_PANE_ID: "w3:p12",
+				}),
+				seams: refuseSeams,
+				header: "Herdr (TUI), pane w3:p12",
+				herdr: true,
+				doctor: ["ok", "terminal host variables: Herdr TUI"],
+			},
+			{
+				name: "HERDR_ENV=1 with another TERM_PROGRAM and no HC_TERMINAL_ID",
+				env: () => ({ TERM_PROGRAM: "ghostty", HERDR_ENV: "1" }),
+				seams: refuseSeams,
+				header: "none",
+				herdr: false,
+				doctor: [
+					"ok",
+					"terminal host variables: HERDR_ENV=1 without TERM_PROGRAM=herdr (a session here is on neither host)",
+				],
+			},
+			{
+				name: "core only, the proof passes",
+				env: () => ({ HC_TERMINAL_ID: "t7", ...sock() }),
+				seams: () => proofSeams(process.pid),
+				header: "herdr-core, terminal t7",
+				herdr: false,
+				doctor: [
+					"ok",
+					"terminal host variables: herdr-core (a session here is on core only if it runs inside that terminal)",
+				],
+			},
+			{
+				name: "core only, the proof fails",
+				env: () => ({ HC_TERMINAL_ID: "t7", ...sock() }),
+				seams: rejectingSeams,
+				header: "none (HC_TERMINAL_ID is set: no core socket answered)",
+				herdr: false,
+				doctor: [
+					"ok",
+					"terminal host variables: herdr-core (a session here is on core only if it runs inside that terminal)",
+				],
+			},
+			{
+				name: "both, TERM_PROGRAM=ghostty, the proof passes",
+				env: () => ({
+					TERM_PROGRAM: "ghostty",
+					HERDR_ENV: "1",
+					HC_TERMINAL_ID: "t7",
+					...sock(),
+				}),
+				seams: () => proofSeams(process.pid),
+				header: `herdr-core, terminal t7${tail}`,
+				herdr: false,
+				doctor: [
+					"gap",
+					`${both}; a session here is on herdr-core if it runs inside that terminal, else on neither`,
+				],
+			},
+			{
+				name: "both, another TERM_PROGRAM, the proof fails",
+				env: () => ({
+					TERM_PROGRAM: "xterm",
+					HERDR_ENV: "1",
+					HC_TERMINAL_ID: "t7",
+					...sock(),
+				}),
+				seams: () => proofSeams(process.pid, undefined, "finished"),
+				header: `none (HC_TERMINAL_ID is set: terminal t7 has finished)${tail}`,
+				herdr: false,
+				doctor: [
+					"gap",
+					`${both}; a session here is on herdr-core if it runs inside that terminal, else on neither`,
+				],
+			},
+			{
+				name: "both, TERM_PROGRAM=herdr",
+				env: () => ({ ...TUI_ENV, HC_TERMINAL_ID: "t7", ...sock() }),
+				seams: refuseSeams,
+				header: `Herdr (TUI), pane w3:p12${tail}`,
+				herdr: true,
+				doctor: [
+					"gap",
+					`${both}; with TERM_PROGRAM=herdr a session here is on the Herdr TUI`,
+				],
+			},
+			{
+				name: "neither",
+				env: () => ({}),
+				seams: refuseSeams,
+				header: "none",
+				herdr: false,
+				doctor: ["ok", "terminal host variables: none"],
+			},
+		];
+		for (const row of rows)
+			test(row.name, async () => {
+				const { cwd } = build("plain");
+				const env = row.env();
+				const { systemPrompt } = await preview(
+					[],
+					cwd,
+					hostExtension(env, row.seams()),
+				);
+				expect(hostLines(systemPrompt)).toEqual([
+					`- Terminal host: ${row.header}`,
+				]);
+				const herdr =
+					parseModule(text(MODULE("herdr")), "herdr.md").body ?? "unparsed";
+				expect(systemPrompt.includes(herdr)).toBe(row.herdr);
+				// The module's own test, `test "${HERDR_ENV:-}" = 1`, wherever it loads.
+				// biome-ignore lint/suspicious/noTemplateCurlyInString: the module's shell text
+				expect(herdr).toContain('test "${HERDR_ENV:-}" = 1');
+				if (row.herdr) expect(env.HERDR_ENV).toBe("1");
+				const bin = join(root, `doctor-bin-${counter++}`);
+				mkdirSync(bin);
+				const doctor = await runDoctor({
+					cwd,
+					home: join(root, "home"),
+					env: { ...env, PATH: bin },
+					now: new Date(),
+					clock: () => new Date(),
+					pidAlive: () => false,
+					...refuseSeams(),
+					runCommand: async ({ argv }) => {
+						throw new Error(`doctor ran ${argv.join(" ")}`);
+					},
+				});
+				const line = doctor.checks.find(({ id }) => id === "host:variables");
+				expect([line?.status, line?.summary]).toEqual(row.doctor);
+			});
+	});
+});
+
+// Decision 6 (b): at every resume or fork inside a host the launcher prints
+// one line naming the host and saying the conversation keeps its first
+// prompt: on stdout before the harness starts, after any config warning;
+// on stderr in print mode, where stdout is the answer. Not on a new launch,
+// not outside a host, not in a preview.
+describe("the resume notice inside a host", () => {
+	const notice = (host: string) =>
+		`shepherd: terminal host: ${host}; a resumed or forked conversation keeps the system prompt of its first launch, so if that launch was in another host, start a fresh conversation here`;
+	const hosts = () =>
+		[
+			[TUI_ENV, refuseSeams(), "Herdr (TUI), pane w3:p12"],
+			[
+				{ HC_TERMINAL_ID: "t7", HC_TERMINAL_SOCKET: socketPath() },
+				proofSeams(process.pid),
+				"herdr-core, terminal t7",
+			],
+		] as const;
+
+	test("a resume and a fork print the line once, a new launch none", async () => {
+		const { cwd } = build("plain");
+		for (const [env, seams, host] of hosts()) {
+			for (const argv of RESUMES) {
+				const run = await execute(argv, cwd, {}, hostExtension(env, seams));
+				expect(run).toMatchObject({
+					code: 0,
+					stdout: `${notice(host)}\n`,
+					stderr: "",
+				});
+				expect(run.records).toHaveLength(1);
+			}
+			for (const argv of [["hello"], ["--backend", "codex", "hello"]]) {
+				const run = await execute(argv, cwd, {}, hostExtension(env, seams));
+				expect(run).toMatchObject({ code: 0, stdout: "", stderr: "" });
+			}
+		}
+	});
+
+	// A preview resumes nothing: its prepare puts no notice in the list and
+	// writes none to stderr; the same launch outside a preview carries it.
+	test("a preview's prepare carries no notice, the launch's does", async () => {
+		const { cwd } = build("plain");
+		const direct: string[] = [];
+		const spy = spyOn(process.stderr, "write").mockImplementation((chunk) => {
+			direct.push(String(chunk));
+			return true;
+		});
+		try {
+			for (const [env, seams, host] of hosts())
+				for (const mode of ["interactive", "print"] as const)
+					for (const preview of [true, false]) {
+						const ctx = context("claude", cwd, {
+							passthrough: ["--resume", "x"],
+							args: mode === "print" ? ["summary"] : [],
+							mode,
+							preview,
+						});
+						const result = await shepherd.prepare(ctx, {
+							...testToolEnv(ctx),
+							env,
+							...seams,
+						});
+						const messages =
+							"beforeRunMessages" in result
+								? result.beforeRunMessages
+								: undefined;
+						expect(messages ?? []).toEqual(
+							!preview && mode === "interactive" ? [notice(host)] : [],
+						);
+						expect(direct.splice(0)).toEqual(
+							!preview && mode === "print" ? [`${notice(host)}\n`] : [],
+						);
+					}
+		} finally {
+			spy.mockRestore();
+		}
+	});
+
+	test("outside a host a resume prints no line, with or without a reason", async () => {
+		const { cwd } = build("plain");
+		for (const [env, seams] of [
+			[{}, refuseSeams()],
+			[
+				{ HC_TERMINAL_ID: "t7", HC_TERMINAL_SOCKET: socketPath() },
+				rejectingSeams(),
+			],
+		] as const)
+			for (const argv of RESUMES) {
+				const run = await execute(argv, cwd, {}, hostExtension(env, seams));
+				expect(run).toMatchObject({ code: 0, stdout: "", stderr: "" });
+			}
+	});
+
+	test("the line follows a workspace config warning", async () => {
+		const { cwd } = buildFrom({
+			cwd: "fallback",
+			files: {
+				"fallback/.shepherd/charter.md": "# Charter\n",
+				"fallback/.shepherd/config.json": JSON.stringify({
+					sessionPrefix: "bad prefix",
+				}),
+			},
+		});
+		const warning = `shepherd: ${join(cwd, ".shepherd", "config.json")}: sessionPrefix: must start with a letter and contain only letters, digits, and hyphens`;
+		const run = await execute(
+			["--", "--resume", "x"],
+			cwd,
+			{},
+			hostExtension(TUI_ENV, refuseSeams()),
+		);
+		expect(run).toMatchObject({
+			code: 0,
+			stdout: `${warning}\n${notice("Herdr (TUI), pane w3:p12")}\n`,
+			stderr: "",
+		});
+	});
+
+	// With both hosts' variables set the line carries the header's tail.
+	test("with both hosts' variables set the line carries the header's tail", async () => {
+		const { cwd } = build("plain");
+		const run = await execute(
+			["--", "--resume", "x"],
+			cwd,
+			{},
+			hostExtension(
+				{ ...TUI_ENV, HC_TERMINAL_ID: "t7", HC_TERMINAL_SOCKET: socketPath() },
+				refuseSeams(),
+			),
+		);
+		expect(run).toMatchObject({
+			code: 0,
+			stdout: `${notice("Herdr (TUI), pane w3:p12; both Herdr and herdr-core variables are set here (shepherd tool doctor says how to clear that)")}\n`,
+			stderr: "",
+		});
+	});
+
+	test("in print mode the line goes to stderr and stdout gets nothing more", async () => {
+		const { cwd } = build("plain");
+		const printed = async (ext: typeof extension) => {
+			const direct: string[] = [];
+			const spy = spyOn(process.stderr, "write").mockImplementation((chunk) => {
+				direct.push(String(chunk));
+				return true;
+			});
+			try {
+				const run = await execute(
+					["--print", "summary", "--", "--resume", "x"],
+					cwd,
+					{},
+					ext,
+				);
+				return { ...run, direct };
+			} finally {
+				spy.mockRestore();
+			}
+		};
+		const outside = await printed(hostExtension({}, refuseSeams()));
+		for (const [env, seams, host] of hosts()) {
+			const inside = await printed(hostExtension(env, seams));
+			expect(inside.code).toBe(0);
+			expect(inside.direct).toEqual([`${notice(host)}\n`]);
+			expect(inside.stdout).toBe(outside.stdout);
+			expect(inside.stderr).toBe(outside.stderr);
+		}
+		expect(outside.direct).toEqual([]);
+	});
+});
+
+/** The header's `- Terminal host:` lines, when each sits right before `- Enclosing workspace:`. */
+function hostLines(systemPrompt: string): string[] {
+	const lines = (systemPrompt.split(PROMPT_SEPARATOR).at(-1) ?? "").split("\n");
+	return lines
+		.filter(
+			(line, i) =>
+				line.startsWith("- Terminal host:") &&
+				lines[i + 1]?.startsWith("- Enclosing workspace:"),
+		)
+		.concat(
+			lines
+				.filter(
+					(line, i) =>
+						line.startsWith("- Terminal host:") &&
+						!lines[i + 1]?.startsWith("- Enclosing workspace:"),
+				)
+				.map((line) => `misplaced: ${line}`),
+		);
+}
+
+/** A made up socket path under the test root, never a real core's. */
+function socketPath(): string {
+	return join(root, "core", "core.sock");
+}
+
+/** Seams that throw when called: no socket, no walk, no command. */
+function refuseSeams(): Seams {
+	return {
+		coreRequest: async () => {
+			throw new Error("no core request may be sent");
+		},
+		parentPid: async () => {
+			throw new Error("no ancestor walk may run");
+		},
+		runCommand: async ({ argv }) => {
+			throw new Error(`no command may run: ${argv.join(" ")}`);
+		},
+	};
+}
+
+/** A core that does not answer: every request rejects. */
+function rejectingSeams(): Seams {
+	return {
+		...refuseSeams(),
+		coreRequest: async () => {
+			throw new Error("connect ENOENT");
+		},
+	};
+}
+
+/** A core that answers `terminal.get` with one record. */
+function proofSeams(
+	pid: number,
+	parentPid?: (pid: number) => Promise<number>,
+	state = "live",
+): Seams {
+	return {
+		...refuseSeams(),
+		coreRequest: async (_socket, method, params) => {
+			if (method !== "terminal.get" || params.terminal !== "t7")
+				throw new Error(`unexpected request ${method}`);
+			return { jsonrpc: "2.0", id: 1, result: { state, pid } };
+		},
+		...(parentPid ? { parentPid } : {}),
+	};
+}
+
+/** A resume and a fork on each backend, as the launcher passes them through. */
+const RESUMES = [
+	["--", "--resume", "x"],
+	["--", "--resume", "x", "--fork-session"],
+	["--backend", "codex", "--", "resume", "id"],
+	["--backend", "codex", "--", "fork", "id"],
+];

@@ -257,7 +257,7 @@ class HarnessChecks(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
                 h.isolated(child)
             self.assertEqual(caught.exception.code, 2)
-        markers = {'HERDR_ENV': '1', 'HERDR_PANE': 'real', 'TMUX': 'real', 'TMUX_PANE': 'real', 'GIT_DIR': 'real',
+        markers = {'HERDR_ENV': '1', 'HERDR_PANE': 'real', 'HC_TERMINAL_ID': 't7', 'TMUX': 'real', 'TMUX_PANE': 'real', 'GIT_DIR': 'real',
                    'CLAUDECODE': '1', 'CLAUDE_PID': '1', 'CLAUDE_EFFORT': 'low', 'CLAUDE_PROJECT_DIR': '/real',
                    'CLAUDE_CONFIG_DIR': '/real', 'CLAUDE_CODE_ENTRYPOINT': 'cli', 'CLAUDE_CODE_SESSION_ID': 'parent',
                    'CLAUDE_CODE_CHILD_SESSION': '1', 'CLAUDE_CODE_MESSAGING_SOCKET': '/real.sock',
@@ -271,7 +271,7 @@ class HarnessChecks(unittest.TestCase):
         replaced = ('XDG_CONFIG_HOME', 'ZDOTDIR', 'SHELL')
         with patch.dict(os.environ, {**markers, **kept}):
             env = h.environment(SUBJECT, Path('/scratch/root'))
-            self.assertFalse(any(k.startswith(('HERDR_', 'TMUX', 'GIT_')) for k in env))
+            self.assertFalse(any(k.startswith(('HERDR_', 'HC_', 'TMUX', 'GIT_')) for k in env))
             for key in markers:
                 if key not in replaced:
                     # Never print the environment: it holds credentials.

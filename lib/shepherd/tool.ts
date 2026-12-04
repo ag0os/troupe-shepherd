@@ -18,6 +18,7 @@ import { contextTiers, renderContextTable } from "./context";
 import { dayOf, localDate } from "./dates";
 import { doctorExitCode, doctorJson, renderDoctor, runDoctor } from "./doctor";
 import { GUIDES } from "./guides";
+import { detectHost, type Host } from "./host";
 import { applyInit, initExitCode, initJson, renderInit } from "./init";
 import { runJournal } from "./journal";
 import {
@@ -164,6 +165,7 @@ function findingReports(
 	today: Date,
 	home: string,
 	toolEnv: ToolEnv,
+	host: Host,
 ) {
 	return workspaces.map((workspace) => {
 		const config = configs.get(workspace.dir);
@@ -175,6 +177,7 @@ function findingReports(
 			today,
 			home,
 			toolEnv,
+			host,
 		);
 		return {
 			name: workspace.name,
@@ -250,6 +253,7 @@ async function runCheck(
 	config: Config,
 	configs: ReadonlyMap<string, Config>,
 	today: Date,
+	host: Host,
 ): Promise<ToolResult> {
 	if (flags.status === true && flags.context === true) {
 		return result(
@@ -270,6 +274,7 @@ async function runCheck(
 				undefined,
 				toolEnv,
 				today,
+				host,
 			);
 		});
 		return flags.json === true
@@ -287,7 +292,7 @@ async function runCheck(
 		const report = statusReport(
 			workspaces,
 			tree,
-			await runningSessions(toolEnv, config),
+			await runningSessions(toolEnv, config, host),
 			toolEnv.home,
 			configs,
 			today,
@@ -313,6 +318,7 @@ async function runCheck(
 		today,
 		toolEnv.home,
 		toolEnv,
+		host,
 	);
 	const total = totals(reports);
 	return flags.json === true
@@ -620,42 +626,49 @@ export async function runTool(
 				"stderr",
 			);
 		}
+		const configs = () =>
+			new Map(
+				tree.workspaces.map((workspace) => [
+					workspace.dir,
+					workspace.dir === homeWorkspace.dir
+						? config
+						: configForWorkspace(workspace, tree, toolEnv),
+				]),
+			);
+		if (command === "archive")
+			return await runArchive(
+				args.slice(1),
+				flags,
+				toolEnv,
+				tree,
+				configs(),
+				today,
+				archiveLockOptions,
+			);
+		// `start` and `check` count the prompt for the caller's terminal
+		// host: detected once here and handed down, so no path proves it
+		// twice.
+		const host = await detectHost(toolEnv);
 		if (command === "start") {
 			const started = runStart(homeWorkspace, tree, toolEnv, config, {
 				budget:
 					typeof flags.budget === "string" ? Number(flags.budget) : undefined,
 				json: flags.json === true,
 				today,
+				host,
 			});
 			return result(started.text, started.code);
 		}
-		const configs = new Map(
-			tree.workspaces.map((workspace) => [
-				workspace.dir,
-				workspace.dir === homeWorkspace.dir
-					? config
-					: configForWorkspace(workspace, tree, toolEnv),
-			]),
+		return await runCheck(
+			args.slice(1),
+			flags,
+			toolEnv,
+			tree,
+			config,
+			configs(),
+			today,
+			host,
 		);
-		return command === "check"
-			? await runCheck(
-					args.slice(1),
-					flags,
-					toolEnv,
-					tree,
-					config,
-					configs,
-					today,
-				)
-			: await runArchive(
-					args.slice(1),
-					flags,
-					toolEnv,
-					tree,
-					configs,
-					today,
-					archiveLockOptions,
-				);
 	} catch (error) {
 		if (error instanceof WorkspaceTreeError) {
 			return treeError(toolEnv.cwd, error);

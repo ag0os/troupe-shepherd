@@ -16,6 +16,7 @@ import {
 	DEFAULT_WINDOWS,
 } from "./config";
 import { contextTiers, renderContextTable } from "./context";
+import type { Host } from "./host";
 import { runStart, startJson } from "./start";
 import { collectStart } from "./start-collect";
 import { fakeToolEnv, type MakeTreeOptions, makeTree } from "./test-support";
@@ -280,4 +281,44 @@ test("the opening count and its mark use the selected day's Due", () => {
 			.map(({ message }) => message.split(" (")[0]);
 	expect(over(day5)).toEqual([]);
 	expect(over(day6)).toEqual([`a session opens with ${on5.opens + 28} words`]);
+});
+
+// `check --context` counts the prompt a launch on the caller's host composes:
+// pinned outside both hosts, on core (proven) and on the TUI, from the same
+// workspace. On core no host module loads yet; its line has five words, and
+// a none with a reason eleven, where a plain none has four.
+test("contextTiers counts the prompt for the caller's terminal host", () => {
+	const { workspace } = fixture({
+		"root/.shepherd/charter.md": "charter words",
+		"root/.shepherd/CURRENT.md": "Updated: 2026-10-05",
+	});
+	const hosts: [Host | undefined, number][] = [
+		[undefined, 4487],
+		[{ kind: "none", reason: null, mismatch: false }, 4487],
+		[
+			{
+				kind: "none",
+				reason: "no core socket answered",
+				mismatch: false,
+			},
+			4494,
+		],
+		[
+			{
+				kind: "core",
+				terminal: "t7",
+				socket: "/made/up.sock",
+				mismatch: false,
+			},
+			4489,
+		],
+		[{ kind: "tui", pane: "w3:p12", mismatch: false }, 5166],
+	];
+	expect(
+		hosts.map(
+			([host]) =>
+				contextTiers(workspace, config(), undefined, undefined, undefined, host)
+					.loaded,
+		),
+	).toEqual(hosts.map(([, loaded]) => loaded));
 });

@@ -41,12 +41,19 @@ export type ModuleCandidate = ParsedModule & {
 	package?: PackageRecord;
 };
 export type ResolutionProblem = ModuleProblem & { file: string };
+/** The terminal host a catalog is resolved for; `none` matches no `host` predicate. */
+export type HostKind = "tui" | "core" | "none";
 export type ModuleCatalog = {
 	candidates: ModuleCandidate[];
 	children: string[];
 	charter?: string;
 	enclosing?: string;
 	published: boolean;
+	/**
+	 * The terminal host the launch or tool detected, for `applies-when.host`.
+	 * Absent is none: a catalog built by hand resolves outside both hosts.
+	 */
+	host?: HostKind;
 };
 export function builtInModules(): ModuleCandidate[] {
 	return [
@@ -100,13 +107,18 @@ function workspaceModules(
  * Every module a launch in `cwd` could load: the embedded built-ins, then
  * base packages, the enclosing workspace's integrations and packages, and
  * the workspace's own integrations. `published` counts enclosing packages
- * as well as enclosing integrations.
+ * as well as enclosing integrations. `host` is the terminal host the caller
+ * detected, which `applies-when.host` is matched against; package selection
+ * passes none, which it may: no package can use that predicate, no module
+ * that uses it can provide a slot, and the name of every module that uses it
+ * is reserved as a slot on every host.
  */
 export function moduleCatalog(
 	cwd: string,
 	enclosing: string | undefined = findEnclosingWorkspace(cwd),
 	tolerateUnreadable = false,
 	locations: readonly PackageLocation[] = packageLocations(enclosing),
+	host: HostKind = "none",
 ): ModuleCatalog {
 	const packages = packageModules(locations, tolerateUnreadable);
 	const inherited = [
@@ -126,6 +138,7 @@ export function moduleCatalog(
 		charter: loadCharter(cwd),
 		enclosing,
 		published: inherited.length > 0,
+		host,
 	};
 }
 export function moduleProblemDetails(
@@ -199,7 +212,9 @@ export function resolveModules(
 				(predicates["has-children"] === undefined ||
 					predicates["has-children"] === catalog.children.length > 0) &&
 				(predicates["charter-declares"] === undefined ||
-					declares(predicates["charter-declares"], exceptSlot)))
+					declares(predicates["charter-declares"], exceptSlot)) &&
+				(predicates.host === undefined ||
+					predicates.host === (catalog.host ?? "none")))
 		);
 	};
 	const chosen = new Set(
@@ -227,11 +242,21 @@ export function resolveModules(
 			});
 		// A slot may not take the name of a module that loads, or its
 		// provider would ride in on that module's token. The module stays
-		// only when it is eligible without this slot's provider names.
+		// only when it is eligible without this slot's provider names. A
+		// module that carries `applies-when.host`, from any layer, reserves
+		// its name on every host, loaded or not, so package selection, which
+		// resolves with no host, refuses the slot exactly where a launch
+		// would. Such a module provides nothing (the schema refuses `host`
+		// beside `provides`), so no slot's providers depend on the host.
 		const namesake = [...chosen].filter(
 			(m) => !m.metadata?.provides && m.metadata?.name === slot,
 		);
-		if (namesake.length) {
+		const reserved = candidates.some(
+			(m) =>
+				m.metadata?.["applies-when"]?.host !== undefined &&
+				m.metadata.name === slot,
+		);
+		if (namesake.length || reserved) {
 			for (const module of namesake)
 				if (!eligible(module, slot)) chosen.delete(module);
 			conflict(`takes the name of module ${slot}`);

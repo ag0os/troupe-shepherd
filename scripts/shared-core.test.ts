@@ -65,8 +65,14 @@ for (const name of ["claude", "codex"]) {
 	writeFileSync(join(fakes, name), "#!/bin/sh\nexit 97\n");
 	chmodSync(join(fakes, name), 0o755);
 }
+// The compiled launcher and tool get no terminal host variables, so a run
+// inside a host sends nothing to a core socket and walks no process chain.
 const env = {
-	...process.env,
+	...Object.fromEntries(
+		Object.entries(process.env).filter(
+			([key]) => !key.startsWith("HC_") && !key.startsWith("HERDR_"),
+		),
+	),
 	HOME: home,
 	XDG_CONFIG_HOME: xdg,
 	SHEPHERD_WORKSPACE: workspace,
@@ -143,6 +149,13 @@ const coreParagraph =
 		.split(/\n\s*\n/)
 		.find((block) => !block.startsWith("#") && block.split(/\s+/).length > 25)
 		?.trim() ?? "";
+
+// No suite run hands a host's variables to a launch, a preview or a tool run.
+test("the compiled commands run with no terminal host variables", () => {
+	expect(Object.keys(env).filter((key) => /^(HC_|HERDR_)/.test(key))).toEqual(
+		[],
+	);
+});
 
 describe("one moved core feeds composition and charter checking (O20)", () => {
 	const stageBefore = treeDigest(troupeRoot(PACKAGE_ROOT));

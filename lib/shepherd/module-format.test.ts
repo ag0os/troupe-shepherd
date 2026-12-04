@@ -309,3 +309,84 @@ describe("package fields (O6)", () => {
 		expect(opening.kind).toBe("annotated");
 	});
 });
+
+describe("applies-when.host", () => {
+	// A built-in or a workspace's integration module may name a terminal host.
+	test("accepts tui and core outside a package", () => {
+		for (const host of ["tui", "core"] as const) {
+			const result = parseModule(
+				annotated(`${fields}applies-when:\n  host: ${host}\n`),
+				"sample.md",
+			);
+			expect(result.problems).toEqual([]);
+			expect(result.metadata?.["applies-when"]).toEqual({ host });
+		}
+	});
+
+	// Any other value is a schema problem, and the module is not gated by it.
+	test("any other value is a module-schema problem", () => {
+		for (const value of ["none", "TUI", "herdr", "true", "[tui]", "null"]) {
+			const result = parseModule(
+				annotated(`${fields}applies-when:\n  host: ${value}\n`),
+				"sample.md",
+			);
+			expect(result.metadata).toBeUndefined();
+			expect(
+				result.problems.map((p) => `${p.code}: ${p.message}: ${p.line}`),
+			).toEqual(["module-schema: applies-when.host: must be tui or core: 7"]);
+		}
+	});
+
+	// A host module takes part in no slot: `host` beside `provides` is a
+	// schema problem, so a slot is filled the same way on every host.
+	test("is a module-schema problem beside provides", () => {
+		for (const host of ["tui", "core"]) {
+			const result = parseModule(
+				annotated(
+					`${fields}provides: term\ndefault: true\napplies-when:\n  host: ${host}\n`,
+				),
+				"sample.md",
+			);
+			expect(result.metadata).toBeUndefined();
+			expect(
+				result.problems.map((p) => `${p.code}: ${p.message}: ${p.line}`),
+			).toEqual([
+				"module-schema: applies-when.host: not allowed beside provides: a slot is filled the same way on every terminal host: 9",
+			]);
+		}
+	});
+
+	// The same holds for a provider that is not its slot's default.
+	test("is a module-schema problem beside provides with no default", () => {
+		for (const host of ["tui", "core"]) {
+			const result = parseModule(
+				annotated(`${fields}provides: term\napplies-when:\n  host: ${host}\n`),
+				"sample.md",
+			);
+			expect(result.metadata).toBeUndefined();
+			expect(
+				result.problems.map((p) => `${p.code}: ${p.message}: ${p.line}`),
+			).toEqual([
+				"module-schema: applies-when.host: not allowed beside provides: a slot is filled the same way on every terminal host: 8",
+			]);
+		}
+	});
+
+	// A package is selected the same way on every host: the key itself is refused.
+	test("is a module-schema problem in a package MODULE.md, whatever its value", () => {
+		for (const value of ["tui", "core", "none"]) {
+			const result = parseModule(
+				packageText("mail").replace(
+					"  charter-declares: mail\n",
+					`  charter-declares: mail\n  host: ${value}\n`,
+				),
+				"mail.md",
+				{ package: true },
+			);
+			expect(result.metadata).toBeUndefined();
+			expect(result.problems.map((p) => `${p.code}: ${p.message}`)).toEqual([
+				"module-schema: applies-when.host: not allowed in a package: a package is selected the same way on every terminal host",
+			]);
+		}
+	});
+});

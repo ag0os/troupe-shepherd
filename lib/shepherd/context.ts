@@ -2,6 +2,7 @@ import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { basename, join } from "node:path";
 import { promptWords } from "./compose";
 import type { Config } from "./config";
+import type { Host } from "./host";
 import { parseModule } from "./module-format";
 import type { ToolEnv } from "./sessions";
 import { collectStart, type StartWords } from "./start-collect";
@@ -64,7 +65,11 @@ function linkedIntegrationTargets(state: string): string[] {
 	return targets;
 }
 
-/** Count the four context tiers for one workspace. */
+/**
+ * Count the four context tiers for one workspace. `loaded` is the prompt a
+ * launch on `host` composes: that host's modules and its header line;
+ * outside both hosts when absent.
+ */
 export function contextTiers(
 	workspace: Workspace,
 	config: Config,
@@ -72,6 +77,7 @@ export function contextTiers(
 	toolEnv?: ToolEnv,
 	/** The day Due is counted for; the environment's clock when absent. */
 	today?: Date,
+	host?: Host,
 ): ContextTiers {
 	const state = workspace.state;
 	const journal = join(state, "journal.md");
@@ -126,7 +132,7 @@ export function contextTiers(
 
 	let loaded: number;
 	try {
-		loaded = promptWords(workspace.dir);
+		loaded = promptWords(workspace.dir, undefined, host);
 	} catch (error) {
 		loaded =
 			readableWords([join(state, "charter.md")]) +

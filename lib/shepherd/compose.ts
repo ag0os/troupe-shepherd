@@ -9,7 +9,9 @@ import {
 	handoffCeiling,
 } from "./config";
 import { dayOf } from "./dates";
+import type { Host } from "./host";
 import {
+	type HostKind,
 	moduleCatalog,
 	moduleProblemDetails,
 	resolveModules,
@@ -41,6 +43,35 @@ export function modelHeaderLine(
 			? "saved conversation (unknown)"
 			: "backend default (unknown)");
 	return `- Model: ${label}; handoff ceiling: ${handoffCeiling(config, backend, model)}% of context window; delegates: Claude ${handoffCeiling(config, "claude")}%, Codex ${handoffCeiling(config, "codex")}%, other backends ${handoffCeiling(config, "other")}%${overrides ? `; model overrides: ${overrides}` : ""}`;
+}
+
+/** The host of a session outside both terminal hosts, with no core named. */
+export const NO_HOST: Host = { kind: "none", reason: null, mismatch: false };
+
+/**
+ * What the header says of the terminal host, after `- Terminal host: `. Each
+ * run of whitespace becomes one space, so a reason that carries a line break
+ * (a `ps` error) still gives one line; nothing is cut.
+ */
+export function terminalHostText(host: Host): string {
+	const text =
+		host.kind === "tui"
+			? `Herdr (TUI), pane ${host.pane ?? "unknown"}`
+			: host.kind === "core"
+				? `herdr-core, terminal ${host.terminal}`
+				: host.reason === null
+					? "none"
+					: `none (HC_TERMINAL_ID is set: ${host.reason})`;
+	return `${text.replace(/\s+/g, " ")}${
+		host.mismatch
+			? "; both Herdr and herdr-core variables are set here (shepherd tool doctor says how to clear that)"
+			: ""
+	}`;
+}
+
+/** The header line every launch carries, before `- Enclosing workspace:`. */
+export function terminalHostLine(host: Host): string {
+	return `- Terminal host: ${terminalHostText(host)}`;
 }
 
 /** The header lines that tell a session what its packages offer (D14). */
@@ -77,6 +108,7 @@ export function composeFragments(
 	now: Date = new Date(),
 	onProblems?: (details: string) => void,
 	locations?: readonly PackageLocation[],
+	host: HostKind = "none",
 ): string[] {
 	return composeSession(
 		cwd,
@@ -86,10 +118,14 @@ export function composeFragments(
 		now,
 		onProblems,
 		locations,
+		host,
 	).fragments;
 }
 
-/** The prompt fragments, plus the packages they select. */
+/**
+ * The prompt fragments, plus the packages they select. `host` selects the
+ * host modules; the caller puts the host's own header line in `headerLines`.
+ */
 export function composeSession(
 	cwd: string,
 	backend: string,
@@ -98,8 +134,9 @@ export function composeSession(
 	now: Date = new Date(),
 	onProblems?: (details: string) => void,
 	locations: readonly PackageLocation[] = packageLocations(enclosing),
+	host: HostKind = "none",
 ): { fragments: string[]; packages: PackageRecord[] } {
-	const catalog = moduleCatalog(cwd, enclosing, false, locations);
+	const catalog = moduleCatalog(cwd, enclosing, false, locations, host);
 	const { selected, problems } = resolveModules(catalog);
 	const { charter, children } = catalog;
 	const inherited = selected.filter((m) => m.layer === "inherited");
@@ -156,8 +193,16 @@ export function composeSession(
 	};
 }
 
-/** Estimate the default Claude system prompt for a workspace. */
-export function promptWords(dir: string, now: Date = new Date()): number {
+/**
+ * Estimate the default Claude system prompt for a workspace, as a launch on
+ * `host` composes it: that host's modules and its `- Terminal host:` line.
+ * Outside both hosts by default.
+ */
+export function promptWords(
+	dir: string,
+	now: Date = new Date(),
+	host: Host = NO_HOST,
+): number {
 	// Model flags and configured delegate overrides can change this default estimate.
 	const config = { handoffCeilings: DEFAULT_HANDOFF_CEILINGS };
 	const name = defaultSessionName(dir, now, undefined, false);
@@ -169,8 +214,12 @@ export function promptWords(dir: string, now: Date = new Date()): number {
 			[
 				modelHeaderLine(config, "claude"),
 				`- Session name: ${name} (set by the launcher: use it as it stands in CURRENT.md and in messages, do not rename yourself)`,
+				terminalHostLine(host),
 			],
 			now,
+			undefined,
+			undefined,
+			host.kind,
 		)
 			.filter((fragment) => fragment.length > 0)
 			.join(PROMPT_SEPARATOR),

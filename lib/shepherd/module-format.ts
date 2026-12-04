@@ -41,6 +41,8 @@ export type ModuleMetadata = {
 		"enclosing-modules"?: boolean;
 		"has-children"?: boolean;
 		"charter-declares"?: string;
+		/** The terminal host the launcher detected; never in a package. */
+		host?: "tui" | "core";
 	};
 	provides?: string;
 	default: boolean;
@@ -278,6 +280,22 @@ export function parseModule(
 				} else if (key === "charter-declares") {
 					if (typeof value !== "string" || !selectable(value))
 						invalid(`applies-when.${key}`, "must be a selectable identifier");
+				} else if (key === "host") {
+					if (options.package)
+						invalid(
+							"applies-when.host",
+							"not allowed in a package: a package is selected the same way on every terminal host",
+						);
+					else if (value !== "tui" && value !== "core")
+						invalid("applies-when.host", "must be tui or core");
+					// A host module takes part in no slot, so a slot's
+					// providers, and a package's selection, are the same on
+					// every host.
+					else if ("provides" in data)
+						invalid(
+							"applies-when.host",
+							"not allowed beside provides: a slot is filled the same way on every terminal host",
+						);
 				} else invalid(`applies-when.${key}`, "unknown key");
 			}
 	}

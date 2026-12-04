@@ -25,6 +25,7 @@ import {
 	scoreAll,
 	scoreAttempt,
 	scorerArgv,
+	scorerEnv,
 	stopScorers,
 	validateDecisions,
 } from "./scorer";
@@ -270,6 +271,13 @@ describe("scorer launch (4.1, 4.3)", () => {
 		expect(value("--system-prompt")).toBe(config.prompt);
 		expect(argv).not.toContain("--fallback-model");
 		expect(argv).not.toContain("--resume");
+	});
+
+	// The scorer sees no terminal host: it drops HC_ keys as the harness does.
+	test("the scorer's environment drops terminal host variables", () => {
+		expect(
+			scorerEnv({ HC_TERMINAL_ID: "t7", HC_SOCKET: "/x", PATH: "/bin" }),
+		).toEqual({ PATH: "/bin" });
 	});
 
 	test("unsupported isolation is an error before any scoring", () => {

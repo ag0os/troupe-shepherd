@@ -2,6 +2,8 @@
 name: herdr
 type: capability
 description: Run commands and agents through Herdr
+applies-when:
+  host: tui
 budget: 700
 charter-keys: {}
 ---

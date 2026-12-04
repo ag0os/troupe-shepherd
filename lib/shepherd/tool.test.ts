@@ -8,6 +8,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import type { CoreReply } from "./core-socket";
 import { LOCK_REREADS, lockFs } from "./lock";
 import { fakeToolEnv, makeTree } from "./test-support";
 import { isToolCommand, runTool } from "./tool";
@@ -1619,3 +1620,138 @@ test.each([
 			);
 	},
 );
+
+/**
+ * `tool start`, `tool check` and `check --context` count the prompt of the
+ * caller's verified host, detected once by the dispatch and handed to all
+ * three, so they agree: `opening-over-mark` appears in `start` and `check`
+ * exactly when `--context` shows `opening` under `over`.
+ */
+describe("the caller's terminal host in start, check and check --context", () => {
+	const TUI = {
+		TERM_PROGRAM: "herdr",
+		HERDR_ENV: "1",
+		HERDR_PANE_ID: "w3:p12",
+	};
+	function single(env: Record<string, string>, opening?: number) {
+		const tree = makeTree({
+			"ws/.shepherd/charter.md": "# Charter\n",
+			"ws/.shepherd/CURRENT.md": "Updated: 2026-10-05\n",
+			"ws/.shepherd/journal.md": "# Journal\n",
+			...(opening === undefined
+				? {}
+				: {
+						"ws/.shepherd/config.json": JSON.stringify({
+							marks: { opening },
+						}),
+					}),
+		});
+		cleanups.push(tree.cleanup);
+		const cwd = join(tree.root, "ws");
+		return fakeToolEnv({
+			home: join(tree.root, "home"),
+			cwd,
+			env,
+			runCommand: async ({ argv }) => {
+				throw new Error(`no command may run: ${argv.join(" ")}`);
+			},
+		});
+	}
+	const verdicts = async (toolEnv: ReturnType<typeof fakeToolEnv>) => {
+		const context = JSON.parse(
+			(await runTool(["check"], { context: true, json: true }, toolEnv)).text,
+		).workspaces[0];
+		const start = JSON.parse(
+			(await runTool(["start"], { json: true }, toolEnv)).text,
+		).findings.map(({ code }: { code: string }) => code);
+		const check = JSON.parse(
+			(await runTool(["check"], { json: true }, toolEnv)).text,
+		).workspaces[0].findings.map(({ code }: { code: string }) => code);
+		return {
+			opens: context.opens as number,
+			over: (context.over as string[]).some((o) => o.startsWith("opening")),
+			start: start.includes("opening-over-mark"),
+			check: check.includes("opening-over-mark"),
+		};
+	};
+
+	test("a TUI opening fewer than seven words under its mark without the line warns in all three", async () => {
+		const tuiOpens = (await verdicts(single(TUI))).opens;
+		const noneOpens = (await verdicts(single({}))).opens;
+		// The TUI prompt holds the Herdr module (675 words and a separator)
+		// and a seven word line where the none line has four.
+		expect(tuiOpens - noneOpens).toBe(676 + 7 - 4);
+		const mark = tuiOpens - 3;
+		expect(await verdicts(single(TUI, mark))).toEqual({
+			opens: tuiOpens,
+			over: true,
+			start: true,
+			check: true,
+		});
+		expect(await verdicts(single({}, mark))).toEqual({
+			opens: noneOpens,
+			over: false,
+			start: false,
+			check: false,
+		});
+	});
+
+	test("check --status on core proves the host once: one terminal.get and one terminal.list", async () => {
+		const requests: string[] = [];
+		const base = single({});
+		const toolEnv = {
+			...base,
+			env: {
+				HC_TERMINAL_ID: "t7",
+				HC_TERMINAL_SOCKET: join(base.home, "core.sock"),
+			},
+			coreRequest: async (
+				_socket: string,
+				method: string,
+			): Promise<CoreReply> => {
+				requests.push(method);
+				return {
+					jsonrpc: "2.0",
+					id: 1,
+					result:
+						method === "terminal.get"
+							? { state: "live", pid: process.pid }
+							: { terminals: [] },
+				};
+			},
+			parentPid: async (): Promise<number> => {
+				throw new Error("the walk takes no step");
+			},
+		};
+		const status = await runTool(["check"], { status: true }, toolEnv);
+		expect(status.code).toBe(0);
+		expect(requests).toEqual(["terminal.get", "terminal.list"]);
+	});
+
+	// `tool archive` counts no prompt, so it proves no host: with core's
+	// variables set it sends no request.
+	test("archive with core's variables sends no core request", async () => {
+		const requests: string[] = [];
+		const base = single({});
+		const toolEnv = {
+			...base,
+			env: {
+				HC_TERMINAL_ID: "t7",
+				HC_TERMINAL_SOCKET: join(base.home, "core.sock"),
+			},
+			coreRequest: async (
+				_socket: string,
+				method: string,
+			): Promise<CoreReply> => {
+				requests.push(method);
+				throw new Error("no core request may be sent");
+			},
+			parentPid: async (): Promise<number> => {
+				throw new Error("no ancestor walk may run");
+			},
+		};
+		const archive = await runTool(["archive"], {}, toolEnv);
+		expect(archive.code).toBe(0);
+		expect(requests).toEqual([]);
+	});
+});

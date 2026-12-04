@@ -309,6 +309,7 @@ Coordinate this workspace.
 - Model: backend default (unknown); handoff ceiling: 80% of context window; delegates: Claude 45%, Codex 80%, other backends 45%
 - Session name: not set (Codex takes no name at launch: name it with its rename dialog, suggested workspace-1002, then record the name the host reports)
 - Codex home: <test-root>/home/.codex (Codex default)
+- Terminal host: Herdr (TUI), pane w1:p1
 - Enclosing workspace: <workspace-fixture>/parent (inherited integrations: shared.md)
 - Workspaces beneath: child
 - Gated modules loaded: nested, root
