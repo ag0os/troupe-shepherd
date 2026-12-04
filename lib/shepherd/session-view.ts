@@ -35,8 +35,9 @@ export type SessionViewInput = {
 	silentTerminals?: ReadonlyMap<string, string>;
 	/**
 	 * Given where Codex is read through herdr-core. Unavailable, a listed name
-	 * that is not running is unchecked with core's reason; available, a listed
-	 * Codex name that is not running is gone only when it is `ended`.
+	 * that is not running, not a subagent, and whose own source is available is
+	 * unchecked with core's reason; available, a listed Codex name that is not
+	 * running and has no silent terminal is gone only when it is `ended`.
 	 */
 	core?: CoreEvidence;
 };
