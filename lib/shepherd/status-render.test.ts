@@ -408,6 +408,8 @@ test("on the TUI a listed Claude name and a listed Codex name that are not runni
 		[
 			"  GONE      root-build-1 is listed (CURRENT.md:5) but not running",
 			"  GONE      root-cdx-1 is listed (CURRENT.md:6) but not running",
+			"  DRIFT     root-build-1 is listed live (CURRENT.md:5) but not running; running Shepherd: none",
+			"  DRIFT     root-cdx-1 is listed live (CURRENT.md:6) but not running; running Shepherd: none",
 			"",
 		].join("\n"),
 	);

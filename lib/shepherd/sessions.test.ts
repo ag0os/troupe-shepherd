@@ -1038,6 +1038,8 @@ describe("herdr-core source", () => {
 			shell("t3q", { name: "bash", argv: ["bash", "--norc", "-x", "-"] }),
 			shell("t3r", { name: "bash", argv: ["bash", "-cl"] }),
 			shell("t3s", { name: "bash", argv: [7] }),
+			shell("t3t", { name: "bash", argv: ["bash", "-C"] }),
+			shell("t3u", { name: "bash", argv: ["bash", "-lcx"] }),
 		]);
 		const { core } = await runningSessions(toolEnv, config());
 		expect(
@@ -1062,6 +1064,8 @@ describe("herdr-core source", () => {
 			["t3q", "shell"],
 			["t3r", "unknown"],
 			["t3s", "unknown"],
+			["t3t", "shell"],
+			["t3u", "unknown"],
 		]);
 	});
 
