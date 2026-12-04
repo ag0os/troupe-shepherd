@@ -296,39 +296,50 @@ test("a host module's name is a reserved slot on every host, and package selecti
 // workspace's module that carries `applies-when.host` reserves its name as a
 // slot on every host, loaded there or not, and package selection agrees.
 test("a local host module's name is a reserved slot on every host, and package selection agrees", () => {
-	const tree = makeTree({
-		"base/post/MODULE.md": packageText(
-			"post",
-			"provides: mail\ndefault: true\n",
-			"POST BODY\n",
-		).replace("charter-declares: post", "charter-declares: mail"),
-		"ws/.shepherd/charter.md": "Modules: mail\n",
-		"ws/.shepherd/integrations/mail.md": moduleText(
-			"mail",
-			"applies-when:\n  host: tui\n",
-		),
-	});
-	cleanups.push(tree.cleanup);
-	const locations: PackageLocation[] = [
-		{ dir: join(tree.root, "base"), layer: "builtin" },
-	];
-	const post = join(tree.root, "base/post/MODULE.md");
-	for (const host of ["tui", "core", "none"] as const) {
-		const r = resolveModules(
-			moduleCatalog(join(tree.root, "ws"), undefined, false, locations, host),
-		);
-		expect(r.problems.map((p) => `${p.file}: ${p.code}: ${p.message}`)).toEqual(
-			[
+	for (const [ws, enclosing, integrations] of [
+		["ws", undefined, "ws"],
+		["parent/ws", "parent", "parent"],
+	] as const) {
+		const tree = makeTree({
+			"base/post/MODULE.md": packageText(
+				"post",
+				"provides: mail\ndefault: true\n",
+				"POST BODY\n",
+			).replace("charter-declares: post", "charter-declares: mail"),
+			[`${ws}/.shepherd/charter.md`]: "Modules: mail\n",
+			[`${integrations}/.shepherd/integrations/mail.md`]: moduleText(
+				"mail",
+				"applies-when:\n  host: tui\n",
+			),
+		});
+		cleanups.push(tree.cleanup);
+		const locations: PackageLocation[] = [
+			{ dir: join(tree.root, "base"), layer: "builtin" },
+		];
+		const post = join(tree.root, "base/post/MODULE.md");
+		for (const host of ["tui", "core", "none"] as const) {
+			const r = resolveModules(
+				moduleCatalog(
+					join(tree.root, ws),
+					enclosing && join(tree.root, enclosing),
+					false,
+					locations,
+					host,
+				),
+			);
+			expect(
+				r.problems.map((p) => `${p.file}: ${p.code}: ${p.message}`),
+			).toEqual([
 				`charter.md: module-slot-conflict: slot "mail": takes the name of module mail; candidates: ${post}; no provider loaded`,
-			],
-		);
-		expect(r.selected.some((m) => m.package)).toBe(false);
-		expect(r.selected.some((m) => m.name === "mail.md")).toBe(host === "tui");
+			]);
+			expect(r.selected.some((m) => m.package)).toBe(false);
+			expect(r.selected.some((m) => m.name === "mail.md")).toBe(host === "tui");
+		}
+		expect(
+			packageAccess("post", join(tree.root, ws), "tools", ws, () => locations)
+				.kind,
+		).toBe("refused");
 	}
-	expect(
-		packageAccess("post", join(tree.root, "ws"), "tools", "ws", () => locations)
-			.kind,
-	).toBe("refused");
 });
 
 // No host module takes part in a slot: a local provider that carries

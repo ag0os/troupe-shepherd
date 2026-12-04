@@ -356,6 +356,22 @@ describe("applies-when.host", () => {
 		}
 	});
 
+	// The same holds for a provider that is not its slot's default.
+	test("is a module-schema problem beside provides with no default", () => {
+		for (const host of ["tui", "core"]) {
+			const result = parseModule(
+				annotated(`${fields}provides: term\napplies-when:\n  host: ${host}\n`),
+				"sample.md",
+			);
+			expect(result.metadata).toBeUndefined();
+			expect(
+				result.problems.map((p) => `${p.code}: ${p.message}: ${p.line}`),
+			).toEqual([
+				"module-schema: applies-when.host: not allowed beside provides: a slot is filled the same way on every terminal host: 8",
+			]);
+		}
+	});
+
 	// A package is selected the same way on every host: the key itself is refused.
 	test("is a module-schema problem in a package MODULE.md, whatever its value", () => {
 		for (const value of ["tui", "core", "none"]) {
