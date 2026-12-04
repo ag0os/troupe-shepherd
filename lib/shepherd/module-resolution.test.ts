@@ -1,7 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
 import { moduleCatalog, resolveModules } from "./module-resolution";
-import { makeTree } from "./test-support";
+import { packageAccess } from "./package-access";
+import type { PackageLocation } from "./package-resolution";
+import { makeTree, packageText } from "./test-support";
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -47,7 +49,6 @@ test("defaults, explicit alternatives and slot-plus-name preserve layer order", 
 		);
 		expect(r.problems).toEqual([]);
 		expect(r.selected.map((m) => m.name)).toEqual([
-			"herdr.md",
 			"inter-agent.md",
 			"nested.md",
 			expected ?? "",
@@ -109,7 +110,6 @@ test("publication precedes filtering and providers satisfy charter predicate", (
 		"alt",
 	);
 	expect(r.selected.map((m) => m.name)).toEqual([
-		"herdr.md",
 		"inter-agent.md",
 		"nested.md",
 		"alt.md",
@@ -237,4 +237,57 @@ test("a host predicate loads a local or inherited module only on its host", () =
 	expect(loaded("tui")).toEqual(["local-tui.md"]);
 	expect(loaded("none")).toEqual([]);
 	expect(loaded()).toEqual([]);
+});
+
+// Package selection is the same on every host: the name of a built-in that
+// carries `applies-when.host` (`herdr`) is reserved as a slot on every host,
+// loaded there or not, so a launch's resolution and package selection, which
+// passes no host, refuse the slot alike.
+test("a host module's name is a reserved slot on every host, and package selection agrees", () => {
+	const tree = makeTree({
+		"base/squat/MODULE.md": packageText(
+			"squat",
+			"provides: herdr\ndefault: true\n",
+			"SQUAT BODY\n",
+		).replace("charter-declares: squat", "charter-declares: herdr"),
+		"base/mail/MODULE.md": packageText("mail", "", "MAIL BODY\n"),
+		"ws/.shepherd/charter.md": "Modules: herdr\n",
+		"plain/.shepherd/charter.md": "Modules: mail\n",
+	});
+	cleanups.push(tree.cleanup);
+	const locations: PackageLocation[] = [
+		{ dir: join(tree.root, "base"), layer: "builtin" },
+	];
+	const squat = join(tree.root, "base/squat/MODULE.md");
+	for (const host of ["tui", "core", "none"] as const) {
+		const reserved = resolveModules(
+			moduleCatalog(join(tree.root, "ws"), undefined, false, locations, host),
+		);
+		expect(
+			reserved.problems.map((p) => `${p.file}: ${p.code}: ${p.message}`),
+		).toEqual([
+			`charter.md: module-slot-conflict: slot "herdr": takes the name of module herdr; candidates: ${squat}; no provider loaded`,
+		]);
+		expect(reserved.selected.some((m) => m.package)).toBe(false);
+		expect(reserved.selected.some((m) => m.name === "herdr.md")).toBe(
+			host === "tui",
+		);
+		const plain = resolveModules(
+			moduleCatalog(
+				join(tree.root, "plain"),
+				undefined,
+				false,
+				locations,
+				host,
+			),
+		);
+		expect(plain.problems).toEqual([]);
+		expect(plain.selected.map((m) => m.package?.name ?? m.name)).toContain(
+			"mail",
+		);
+	}
+	const access = (name: string, ws: string) =>
+		packageAccess(name, join(tree.root, ws), "tools", ws, () => locations).kind;
+	expect(access("squat", "ws")).toBe("refused");
+	expect(access("mail", "plain")).toBe("selected");
 });

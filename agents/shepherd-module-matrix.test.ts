@@ -14,6 +14,7 @@ import type { Backend, PrepareContext } from "troupe";
 import { parseCli } from "troupe/cli";
 import { type LoadedAgent, loadAgentDefinition } from "troupe/compiler";
 import { previewAgent } from "troupe/runtime";
+import type { ToolEnv } from "../lib/shepherd/sessions";
 import { shepherdDefinition } from "../scripts/shepherd-definition";
 import * as shepherd from "./shepherd";
 
@@ -88,7 +89,22 @@ function build(name: string, gates: Gates, enclosing = true): string {
 	return cwd;
 }
 
-async function preview(backend: Backend, cwd: string): Promise<string> {
+/**
+ * A TUI pane's variables, with a made up pane id: the baselines pin the whole
+ * prompt of a session in the Herdr TUI, where the Herdr module loads.
+ */
+const TUI_ENV = {
+	TERM_PROGRAM: "herdr",
+	HERDR_ENV: "1",
+	HERDR_PANE_ID: "w1:p1",
+};
+
+async function preview(
+	backend: Backend,
+	cwd: string,
+	env: Record<string, string> = TUI_ENV,
+	seams: Pick<ToolEnv, "coreRequest" | "parentPid"> = {},
+): Promise<string> {
 	const outcome = parseCli(
 		agent.spec,
 		["--backend", backend, "--show-prompt"],
@@ -115,7 +131,8 @@ async function preview(backend: Backend, cwd: string): Promise<string> {
 					shepherd.prepare(ctx, {
 						cwd: ctx.cwd,
 						home: join(root, "home"),
-						env: {},
+						env,
+						...seams,
 						now: new Date(fixedTime),
 						clock: () => new Date(fixedTime),
 						pidAlive: () => false,
@@ -259,6 +276,88 @@ describe("prechange full prompt matrix", () => {
 					});
 				}
 			}
+		}
+	}
+});
+
+// A TUI session's prompt differs from the one before the host line existed by
+// that line alone: the bytes stored from before it, compared with today's.
+test("a TUI prompt is the prechange prompt plus its Terminal host line", () => {
+	const name = "nested-1.root-1.software-1.claude.prompt.txt";
+	const now = readFileSync(join(fixtures, name), "utf8");
+	const line = "- Terminal host: Herdr (TUI), pane w1:p1\n";
+	expect(now.split(line).length - 1).toBe(1);
+	expect(Buffer.from(now.replace(line, ""))).toEqual(
+		readFileSync(join(fixtures, "prechange", name)),
+	);
+});
+
+describe("host modules by terminal host", () => {
+	const gates = { nested: true, root: true, software: true };
+	const herdrTitle = "# Integration: Herdr\n";
+	const hosts = {
+		none: {
+			env: {},
+			line: "- Terminal host: none\n",
+			seams: () => ({}),
+		},
+		core: {
+			env: { HC_TERMINAL_ID: "t7" },
+			line: "- Terminal host: herdr-core, terminal t7\n",
+			// The proof passes: the terminal's record is live and its pid is
+			// this process, so the ancestor walk takes no step.
+			seams: (requests: string[]) => ({
+				coreRequest: async (
+					socket: string,
+					method: string,
+					params: Record<string, unknown>,
+				) => {
+					requests.push(`${socket} ${method} ${JSON.stringify(params)}`);
+					return {
+						jsonrpc: "2.0",
+						id: 1,
+						result: { state: "live", pid: process.pid },
+					};
+				},
+				parentPid: async (): Promise<number> => {
+					throw new Error("the walk takes no step");
+				},
+			}),
+		},
+	};
+	for (const [host, { env, line, seams }] of Object.entries(hosts)) {
+		for (const backend of backends) {
+			// Only the matching host module loads: none on core in this
+			// change, none outside both, and the gated line names no host.
+			test(`host-${host}.${backend}`, async () => {
+				const name = `host-${host}.${backend}`;
+				const cwd = build(name, gates);
+				const socket = join(root, name, "core.sock");
+				const requests: string[] = [];
+				const prompt = await preview(
+					backend,
+					cwd,
+					host === "core" ? { ...env, HC_TERMINAL_SOCKET: socket } : env,
+					seams(requests),
+				);
+				expect(requests).toEqual(
+					host === "core" ? [`${socket} terminal.get {"terminal":"t7"}`] : [],
+				);
+				expect(prompt).not.toContain(herdrTitle);
+				expect(prompt).not.toContain(pinnedBody("herdr"));
+				expect(prompt).toContain(pinnedBody("inter-agent"));
+				expect(prompt.split("- Terminal host:").length - 1).toBe(1);
+				expect(prompt).toContain(`${line}- Enclosing workspace: `);
+				expect(prompt).toContain(
+					"- Gated modules loaded: nested, root, software\n",
+				);
+				const baseline = join(fixtures, `${name}.prompt.txt`);
+				const normalized = normalize(prompt, name);
+				if (process.env.UPDATE_MODULE_MATRIX === "1") {
+					write(baseline, normalized);
+				}
+				expect(Buffer.from(normalized)).toEqual(readFileSync(baseline));
+			});
 		}
 	}
 });

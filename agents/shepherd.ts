@@ -7,12 +7,13 @@
  *
  * The session prompt is composed from layers:
  *   1. core.md                - identity, workspace protocol, init, self-evolution
- *   2. integrations/*.md      - built-in modules. Herdr and inter-agent messaging
- *                               always load and check their own availability. The
- *                               launcher adds the rest only when they apply: nested
- *                               under an enclosing workspace that publishes modules,
- *                               root above child workspaces. Software is a base
- *                               package, loaded when the charter declares it
+ *   2. integrations/*.md      - built-in modules. Inter-agent messaging always
+ *                               loads and checks its own availability. The
+ *                               launcher adds the rest only when they apply: Herdr
+ *                               in a Herdr TUI pane, nested under an enclosing
+ *                               workspace that publishes modules, root above child
+ *                               workspaces. Software is a base package, loaded
+ *                               when the charter declares it
  *   3. inherited modules      - the integrations/*.md of the nearest enclosing
  *                               workspace (a parent directory with its own
  *                               .shepherd/), shared by every workspace beneath it
@@ -30,7 +31,12 @@
  *                               workspace works
  *
  * The declaration is `shepherd.md`; this extension's `prepare` does the
- * composition at launch (D-016). The built-in layers are text imports rather
+ * composition at launch (D-016). The header names the terminal host the
+ * launch runs in (`- Terminal host:`), and only that host's module loads. The
+ * host comes from the variables alone, synchronously, unless `HC_TERMINAL_ID`
+ * asks for the core proof, which `prepare` then awaits. A resume or fork
+ * inside a host prints one line saying the conversation keeps its first
+ * prompt (docs/SHEPHERD.md, "Terminal host"). The built-in layers are text imports rather
  * than declared includes so the prompt stays byte-identical to the legacy
  * launcher's: includes are trimmed before joining, these are not. The launch
  * directory is the framework's working directory, so `--cwd`, `--show-prompt`,
@@ -62,13 +68,19 @@ import {
 	passthroughModelToken,
 	passthroughModelValue,
 } from "../lib/shepherd/codex-defaults";
-import { composeSession, modelHeaderLine } from "../lib/shepherd/compose";
+import {
+	composeSession,
+	modelHeaderLine,
+	terminalHostLine,
+	terminalHostText,
+} from "../lib/shepherd/compose";
 import {
 	type ConfigProblem,
 	loadConfig,
 	splitConfigProblems,
 } from "../lib/shepherd/config";
 import { dispatchPackageTool } from "../lib/shepherd/dispatch";
+import { detectHost, type Host, hostFromEnv } from "../lib/shepherd/host";
 import type { PackageRecord } from "../lib/shepherd/package-resolution";
 import { sessionNameFor } from "../lib/shepherd/session-name";
 import {
@@ -91,6 +103,15 @@ const BACKEND_LABELS = { claude: "claude-cli", codex: "codex-cli" } as const;
 
 function configProblemLine(problem: ConfigProblem): string {
 	return `shepherd: ${problem.file}: ${problem.key}: ${problem.problem}`;
+}
+
+/**
+ * The line a resume or fork inside a host prints before the harness starts:
+ * the conversation keeps the prompt of its first launch, whose host the
+ * launcher does not know.
+ */
+function resumeNotice(host: Host): string {
+	return `shepherd: terminal host: ${terminalHostText(host)}; a resumed or forked conversation keeps the system prompt of its first launch, so if that launch was in another host, start a fresh conversation here`;
 }
 
 /**
@@ -347,57 +368,80 @@ export function prepare(
 	const model = ctx.modelFromFlag
 		? ctx.model
 		: (tailModel ?? defaults?.model ?? ctx.model);
-	const { fragments: systemPromptFragments, packages } = composeSession(
-		ctx.cwd,
-		BACKEND_LABELS[ctx.backend],
-		enclosing,
-		[
-			modelHeaderLine(config, ctx.backend, model, naming.kind !== "new"),
-			...naming.headerLines,
-			...(defaults?.headerLine ? [defaults.headerLine] : []),
-		],
-		toolEnv.now,
-		(details) => {
-			process.stderr.write(`shepherd: ${details}\n`);
-		},
-	);
-	const beforeRunMessages =
-		ctx.mode === "interactive"
-			? configProblems.workspace.map(configProblemLine)
-			: [];
+	const launch = (host: Host): PrepareResult => {
+		const { fragments: systemPromptFragments, packages } = composeSession(
+			ctx.cwd,
+			BACKEND_LABELS[ctx.backend],
+			enclosing,
+			[
+				modelHeaderLine(config, ctx.backend, model, naming.kind !== "new"),
+				...naming.headerLines,
+				...(defaults?.headerLine ? [defaults.headerLine] : []),
+				terminalHostLine(host),
+			],
+			toolEnv.now,
+			(details) => {
+				process.stderr.write(`shepherd: ${details}\n`);
+			},
+			undefined,
+			host.kind,
+		);
+		// The notice is for a launch that resumes a conversation inside a
+		// host. A preview resumes nothing; print mode keeps stdout for the
+		// answer, so the line goes to stderr there.
+		const notice =
+			naming.kind === "resume" && host.kind !== "none" && !ctx.preview
+				? resumeNotice(host)
+				: undefined;
+		if (notice !== undefined && ctx.mode === "print")
+			process.stderr.write(`${notice}\n`);
+		const beforeRunMessages =
+			ctx.mode === "interactive"
+				? [
+						...configProblems.workspace.map(configProblemLine),
+						...(notice === undefined ? [] : [notice]),
+					]
+				: [];
 
-	// Rules are Claude's alone: Codex takes no per-session rules, and an
-	// exec-policy allow would run a tool outside its sandbox (D4).
-	const shared =
-		ctx.backend === "claude" && enclosing
-			? enclosingAccess(enclosing)
-			: undefined;
-	const rules = [
-		...(shared?.rules ?? []),
-		...(ctx.backend === "claude"
-			? [...packageToolRules(packages), ...guideRule(packages)]
-			: []),
-	];
-	return {
-		systemPromptFragments,
-		initialPrompt: prompt,
-		...(naming.sessionName ? { sessionName: naming.sessionName } : {}),
-		...(rules.length > 0
-			? {
-					extraAllowRules: {
-						rules,
-						...(shared
-							? { additionalDirectories: shared.additionalDirectories }
-							: {}),
-					},
-				}
-			: {}),
-		...(defaults?.codexHome ? { codexHome: defaults.codexHome } : {}),
-		...(defaults?.model !== undefined ? { model: defaults.model } : {}),
-		...(defaults?.effort !== undefined ? { effort: defaults.effort } : {}),
-		// Which workspace authorizes a package run started from this session
-		// (D11). It authorizes only: every child process inherits it.
-		env: { SHEPHERD_WORKSPACE: ctx.cwd },
-		...(beforeRunMessages.length > 0 ? { beforeRunMessages } : {}),
+		// Rules are Claude's alone: Codex takes no per-session rules, and an
+		// exec-policy allow would run a tool outside its sandbox (D4).
+		const shared =
+			ctx.backend === "claude" && enclosing
+				? enclosingAccess(enclosing)
+				: undefined;
+		const rules = [
+			...(shared?.rules ?? []),
+			...(ctx.backend === "claude"
+				? [...packageToolRules(packages), ...guideRule(packages)]
+				: []),
+		];
+		return {
+			systemPromptFragments,
+			initialPrompt: prompt,
+			...(naming.sessionName ? { sessionName: naming.sessionName } : {}),
+			...(rules.length > 0
+				? {
+						extraAllowRules: {
+							rules,
+							...(shared
+								? { additionalDirectories: shared.additionalDirectories }
+								: {}),
+						},
+					}
+				: {}),
+			...(defaults?.codexHome ? { codexHome: defaults.codexHome } : {}),
+			...(defaults?.model !== undefined ? { model: defaults.model } : {}),
+			...(defaults?.effort !== undefined ? { effort: defaults.effort } : {}),
+			// Which workspace authorizes a package run started from this session
+			// (D11). It authorizes only: every child process inherits it.
+			env: { SHEPHERD_WORKSPACE: ctx.cwd },
+			...(beforeRunMessages.length > 0 ? { beforeRunMessages } : {}),
+		};
 	};
+	// With HC_TERMINAL_ID unset the variables answer, and the launch stays
+	// synchronous: no socket, no command. Detection never throws.
+	const fromEnv = hostFromEnv(toolEnv.env);
+	return fromEnv.kind === "needs-proof"
+		? detectHost(toolEnv).then(launch)
+		: launch(fromEnv);
 }
