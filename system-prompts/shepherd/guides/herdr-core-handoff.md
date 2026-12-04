@@ -12,13 +12,13 @@ Read this beside `shepherd tool guide handoff`, before a handoff on herdr-core a
 
 ## Once released
 
-Take no work and write nothing to the record. If the user types to you, read the journal, name the session that took over last, and, if its record carries no `herdr.tab` label, say again to keep it as a tab and message it. Only the user's word undoes a release, and only while no takeover line follows it: then journal `release undone`. After a takeover line, point the user to the successor.
+Take no work and write nothing to the record. If the user types to you, read the journal, name the session that took over last, and, if its record carries no `herdr.tab` label, say again to keep it as a tab and message it. Only the user's word undoes a release, and only while no takeover line follows it: then journal `release undone`, and read the journal: if a takeover line stands before yours, the undo is void: point the user to the successor. After a takeover line, point the user to the successor.
 
 ## When a line releases a session to you
 
 Act on the journal line, never on the send, and not if a later line undoes it.
 
-1. Journal `took over from <its session name> as <yours>`. From then you are the one writer.
+1. Journal `took over from <its session name> as <yours>`, then read the journal: if a `release undone` stands between the release and your line, stop and tell the user. Otherwise you are the one writer.
 2. Run `hc wait` on the released address until its status is no longer `working`: its last message is then out.
 3. Close it with `hc kill`, then `hc rm`, once `hc get` on that address shows what the line names: an agent, stopped, with that harness and that `foreground.pid`, and for Claude a title equal to that session name. Where its record carries a `herdr.tab` label, close it only once your own record does; nothing wakes you when a label changes, so check at each new turn.
 4. With no status there, any mismatch, or a failed close, leave it open and tell the user.
