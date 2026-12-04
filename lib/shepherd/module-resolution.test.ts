@@ -292,6 +292,48 @@ test("a host module's name is a reserved slot on every host, and package selecti
 	expect(access("mail", "plain")).toBe("selected");
 });
 
+// The core module's name is reserved as a slot the same way: a charter that
+// requests slot `herdr-core` gets a slot conflict on every host, and package
+// selection refuses the provider alike.
+test("the core module's name is a reserved slot on every host, and package selection agrees", () => {
+	const tree = makeTree({
+		"base/squat/MODULE.md": packageText(
+			"squat",
+			"provides: herdr-core\ndefault: true\n",
+			"SQUAT BODY\n",
+		).replace("charter-declares: squat", "charter-declares: herdr-core"),
+		"ws/.shepherd/charter.md": "Modules: herdr-core\n",
+	});
+	cleanups.push(tree.cleanup);
+	const locations: PackageLocation[] = [
+		{ dir: join(tree.root, "base"), layer: "builtin" },
+	];
+	const squat = join(tree.root, "base/squat/MODULE.md");
+	for (const host of ["tui", "core", "none"] as const) {
+		const reserved = resolveModules(
+			moduleCatalog(join(tree.root, "ws"), undefined, false, locations, host),
+		);
+		expect(
+			reserved.problems.map((p) => `${p.file}: ${p.code}: ${p.message}`),
+		).toEqual([
+			`charter.md: module-slot-conflict: slot "herdr-core": takes the name of module herdr-core; candidates: ${squat}; no provider loaded`,
+		]);
+		expect(reserved.selected.some((m) => m.package)).toBe(false);
+		expect(reserved.selected.some((m) => m.name === "herdr-core.md")).toBe(
+			host === "core",
+		);
+	}
+	expect(
+		packageAccess(
+			"squat",
+			join(tree.root, "ws"),
+			"tools",
+			"ws",
+			() => locations,
+		).kind,
+	).toBe("refused");
+});
+
 // The reserve holds on every layer: a workspace's or an enclosing
 // workspace's module that carries `applies-when.host` reserves its name as a
 // slot on every host, loaded there or not, and package selection agrees.
