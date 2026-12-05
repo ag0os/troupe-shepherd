@@ -321,21 +321,44 @@ describe("core only when the terminal is live and an ancestor", () => {
 			reason: "the ancestor walk passed 64 steps",
 		},
 	];
-	// A hung `ps` must not hold a launch: a step that never answers ends the walk
-	// after PARENT_PID_TIMEOUT_MS with a reason, well inside Bun's 5 second test limit.
-	test("a step that never answers ends the walk after the step's time", async () => {
-		const s = scenario({ env: CORE, sockets: { [SOCKET]: LIVE }, parents: {} });
-		s.toolEnv.parentPid = () => new Promise<number>(() => {});
-		const started = performance.now();
-		const host = await detect(s);
-		const took = performance.now() - started;
-		expect(host).toEqual({
-			kind: "none",
-			reason: `the ancestor walk failed: no parent pid for ${SELF} within ${PARENT_PID_TIMEOUT_MS} ms`,
+	// Each step of the walk has its own time (2000 ms by default): a hung `ps`
+	// ends the walk with a reason, and slow steps that each answer in time do not.
+	const STEP_MS = 50;
+	const slowly =
+		(ms: number, parent: (pid: number) => number) => (pid: number) =>
+			new Promise<number>((resolve) =>
+				setTimeout(() => resolve(parent(pid)), ms),
+			);
+	const upFromSelf = (pid: number) => (pid === SELF ? 900001 : pid + 1);
+
+	test("the default time of a step is two seconds", () => {
+		expect(PARENT_PID_TIMEOUT_MS).toBe(2000);
+	});
+
+	test("three steps that each answer inside the step's time reach core, though together they pass it", async () => {
+		const s = scenario({
+			env: CORE,
+			sockets: { [SOCKET]: reply(record({ pid: 900003 })) },
+			parents: {},
+		});
+		s.toolEnv.parentPid = slowly(30, upFromSelf);
+		expect(await detectHost(s.toolEnv, STEP_MS)).toEqual({
+			kind: "core",
+			terminal: "t1k",
+			socket: SOCKET,
 			mismatch: false,
 		});
-		expect(took).toBeGreaterThanOrEqual(PARENT_PID_TIMEOUT_MS - 50);
-		expect(took).toBeLessThan(PARENT_PID_TIMEOUT_MS + 1500);
+	});
+
+	test("a second step that never answers ends the walk, naming its pid", async () => {
+		const s = scenario({ env: CORE, sockets: { [SOCKET]: LIVE }, parents: {} });
+		s.toolEnv.parentPid = (pid) =>
+			pid === SELF ? Promise.resolve(900001) : new Promise<number>(() => {});
+		expect(await detectHost(s.toolEnv, STEP_MS)).toEqual({
+			kind: "none",
+			reason: `the ancestor walk failed: no parent pid for 900001 within ${STEP_MS} ms`,
+			mismatch: false,
+		});
 	});
 
 	for (const c of cases)
