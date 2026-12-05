@@ -19,6 +19,8 @@ export type EnvHost =
 	| { kind: "needs-proof"; terminal: string; mismatch: boolean };
 
 const MAX_ANCESTOR_STEPS = 64;
+/** What one step of the ancestor walk may take before the walk gives up. */
+export const PARENT_PID_TIMEOUT_MS = 2000;
 
 type Env = ToolEnv["env"];
 
@@ -148,10 +150,27 @@ async function ancestorWalk(
 		if (steps === MAX_ANCESTOR_STEPS)
 			return `the ancestor walk passed ${MAX_ANCESTOR_STEPS} steps`;
 		try {
-			pid = await parentPid(pid);
+			pid = await withinStepTime(parentPid(pid), pid);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			return `the ancestor walk failed: ${message}`;
 		}
 	}
+}
+
+/** A hung `ps` must not hold a launch: the step's answer, or an error after the step's time. */
+function withinStepTime(step: Promise<number>, pid: number): Promise<number> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const late = new Promise<never>((_, reject) => {
+		timer = setTimeout(
+			() =>
+				reject(
+					new Error(
+						`no parent pid for ${pid} within ${PARENT_PID_TIMEOUT_MS} ms`,
+					),
+				),
+			PARENT_PID_TIMEOUT_MS,
+		);
+	});
+	return Promise.race([step, late]).finally(() => clearTimeout(timer));
 }

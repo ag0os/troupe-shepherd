@@ -9,6 +9,7 @@ import {
 	type EnvHost,
 	type Host,
 	hostFromEnv,
+	PARENT_PID_TIMEOUT_MS,
 	psParentPid,
 } from "./host";
 import type { ToolEnv } from "./sessions";
@@ -320,6 +321,23 @@ describe("core only when the terminal is live and an ancestor", () => {
 			reason: "the ancestor walk passed 64 steps",
 		},
 	];
+	// A hung `ps` must not hold a launch: a step that never answers ends the walk
+	// after PARENT_PID_TIMEOUT_MS with a reason, well inside Bun's 5 second test limit.
+	test("a step that never answers ends the walk after the step's time", async () => {
+		const s = scenario({ env: CORE, sockets: { [SOCKET]: LIVE }, parents: {} });
+		s.toolEnv.parentPid = () => new Promise<number>(() => {});
+		const started = performance.now();
+		const host = await detect(s);
+		const took = performance.now() - started;
+		expect(host).toEqual({
+			kind: "none",
+			reason: `the ancestor walk failed: no parent pid for ${SELF} within ${PARENT_PID_TIMEOUT_MS} ms`,
+			mismatch: false,
+		});
+		expect(took).toBeGreaterThanOrEqual(PARENT_PID_TIMEOUT_MS - 50);
+		expect(took).toBeLessThan(PARENT_PID_TIMEOUT_MS + 1500);
+	});
+
 	for (const c of cases)
 		test(`${c.name}: ${c.reason ?? "core"}`, async () => {
 			const s = scenario({
