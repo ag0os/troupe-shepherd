@@ -832,6 +832,7 @@ describe("tool surface", () => {
 						"charter: the init conversation's questions and the charter's shape",
 						"decisions: the ASK entry's fields with examples, defaults, the two ask limit, parking and promises",
 						"handoff: the handoff steps, what mid-flight means and what the user is told",
+						"herdr-core-handoff: the handoff's verify, release and close on herdr-core",
 						"memory: the memory file format and what each type holds",
 						"tools: generic traps in Claude Code delegates, the Codex CLI and the shell",
 						"",
@@ -2796,6 +2797,7 @@ describe("terminal host on the header", () => {
 			seams: () => Seams;
 			header: string;
 			herdr: boolean;
+			core: boolean;
 			doctor: [string, string];
 		}[] = [
 			{
@@ -2808,6 +2810,7 @@ describe("terminal host on the header", () => {
 				seams: refuseSeams,
 				header: "Herdr (TUI), pane w3:p12",
 				herdr: true,
+				core: false,
 				doctor: ["ok", "terminal host variables: Herdr TUI"],
 			},
 			{
@@ -2816,6 +2819,7 @@ describe("terminal host on the header", () => {
 				seams: refuseSeams,
 				header: "none",
 				herdr: false,
+				core: false,
 				doctor: [
 					"ok",
 					"terminal host variables: HERDR_ENV=1 without TERM_PROGRAM=herdr (a session here is on neither host)",
@@ -2827,6 +2831,7 @@ describe("terminal host on the header", () => {
 				seams: () => proofSeams(process.pid),
 				header: "herdr-core, terminal t7",
 				herdr: false,
+				core: true,
 				doctor: [
 					"ok",
 					"terminal host variables: herdr-core (a session here is on core only if it runs inside that terminal)",
@@ -2838,6 +2843,7 @@ describe("terminal host on the header", () => {
 				seams: rejectingSeams,
 				header: "none (HC_TERMINAL_ID is set: no core socket answered)",
 				herdr: false,
+				core: false,
 				doctor: [
 					"ok",
 					"terminal host variables: herdr-core (a session here is on core only if it runs inside that terminal)",
@@ -2854,6 +2860,7 @@ describe("terminal host on the header", () => {
 				seams: () => proofSeams(process.pid),
 				header: `herdr-core, terminal t7${tail}`,
 				herdr: false,
+				core: true,
 				doctor: [
 					"gap",
 					`${both}; a session here is on herdr-core if it runs inside that terminal, else on neither`,
@@ -2870,6 +2877,7 @@ describe("terminal host on the header", () => {
 				seams: () => proofSeams(process.pid, undefined, "finished"),
 				header: `none (HC_TERMINAL_ID is set: terminal t7 has finished)${tail}`,
 				herdr: false,
+				core: false,
 				doctor: [
 					"gap",
 					`${both}; a session here is on herdr-core if it runs inside that terminal, else on neither`,
@@ -2881,6 +2889,7 @@ describe("terminal host on the header", () => {
 				seams: refuseSeams,
 				header: `Herdr (TUI), pane w3:p12${tail}`,
 				herdr: true,
+				core: false,
 				doctor: [
 					"gap",
 					`${both}; with TERM_PROGRAM=herdr a session here is on the Herdr TUI`,
@@ -2892,6 +2901,7 @@ describe("terminal host on the header", () => {
 				seams: refuseSeams,
 				header: "none",
 				herdr: false,
+				core: false,
 				doctor: ["ok", "terminal host variables: none"],
 			},
 		];
@@ -2914,6 +2924,15 @@ describe("terminal host on the header", () => {
 				// biome-ignore lint/suspicious/noTemplateCurlyInString: the module's shell text
 				expect(herdr).toContain('test "${HERDR_ENV:-}" = 1');
 				if (row.herdr) expect(env.HERDR_ENV).toBe("1");
+				const core =
+					parseModule(text(MODULE("herdr-core")), "herdr-core.md").body ??
+					"unparsed";
+				expect(systemPrompt.includes(core)).toBe(row.core);
+				// The core module's own test, `test -n "${HC_TERMINAL_ID:-}"`,
+				// wherever it loads.
+				// biome-ignore lint/suspicious/noTemplateCurlyInString: the module's shell text
+				expect(core).toContain('test -n "${HC_TERMINAL_ID:-}"');
+				if (row.core) expect(env.HC_TERMINAL_ID ?? "").not.toBe("");
 				const bin = join(root, `doctor-bin-${counter++}`);
 				mkdirSync(bin);
 				const doctor = await runDoctor({
@@ -2931,6 +2950,117 @@ describe("terminal host on the header", () => {
 				const line = doctor.checks.find(({ id }) => id === "host:variables");
 				expect([line?.status, line?.summary]).toEqual(row.doctor);
 			});
+	});
+});
+
+// `Bash(hc:*)` is the launcher's, for Claude in a proven core terminal only:
+// after an enclosing workspace's rule, before package rules. The TUI, a
+// session outside both hosts and one whose core proof fails get no such rule,
+// and Codex gets no rule object on any host.
+describe("the hc rule", () => {
+	const core = () => ({
+		HC_TERMINAL_ID: "t7",
+		HC_TERMINAL_SOCKET: socketPath(),
+	});
+	function workspaces(): { plain: string; nested: string; shared: string } {
+		const base = join(root, `hc-${counter++}`);
+		write(join(base, "plain/.shepherd/charter.md"), "# Plain\n");
+		write(join(base, "parent/.shepherd/charter.md"), "# Parent\n");
+		write(join(base, "parent/ws/.shepherd/charter.md"), "# Ws\n");
+		return {
+			plain: join(base, "plain"),
+			nested: join(base, "parent/ws"),
+			shared: `Read(/${realpathSync(join(base, "parent"))}/.shepherd/**)`,
+		};
+	}
+	async function prepared(
+		backend: Backend,
+		cwd: string,
+		env: Record<string, string>,
+		seams: Seams,
+		overrides: Partial<PrepareContext> = {},
+	) {
+		const ctx = context(backend, cwd, overrides);
+		return await shepherd.prepare(ctx, { ...testToolEnv(ctx), env, ...seams });
+	}
+
+	test("on core with Claude the settings allow hc", async () => {
+		const { plain, nested, shared } = workspaces();
+		expect(
+			await prepared("claude", plain, core(), proofSeams(process.pid)),
+		).toMatchObject({ extraAllowRules: { rules: ["Bash(hc:*)"] } });
+		expect(
+			await prepared("claude", nested, core(), proofSeams(process.pid)),
+		).toMatchObject({ extraAllowRules: { rules: [shared, "Bash(hc:*)"] } });
+		const { argv } = await preview(
+			["--backend", "claude"],
+			plain,
+			hostExtension(core(), proofSeams(process.pid)),
+		);
+		expect(settingsOf(argv)).toEqual({
+			permissions: { allow: [...STATIC_RULES, "Bash(hc:*)"] },
+		});
+	});
+
+	test("on the TUI, outside both hosts and after a failed proof Claude gets no hc rule", async () => {
+		const { plain, nested, shared } = workspaces();
+		for (const [env, seams] of [
+			[TUI_ENV, refuseSeams()],
+			[{}, refuseSeams()],
+			[core(), rejectingSeams()],
+			[{ ...TUI_ENV, ...core() }, refuseSeams()],
+			[
+				{ ...TUI_ENV, TERM_PROGRAM: "ghostty", ...core() },
+				proofSeams(process.pid, undefined, "finished"),
+			],
+		] as const) {
+			expect(await prepared("claude", plain, env, seams)).not.toHaveProperty(
+				"extraAllowRules",
+			);
+			expect(await prepared("claude", nested, env, seams)).toMatchObject({
+				extraAllowRules: { rules: [shared] },
+			});
+			const { argv } = await preview(
+				["--backend", "claude"],
+				plain,
+				hostExtension(env, seams),
+			);
+			expect(settingsOf(argv)).toEqual({
+				permissions: { allow: STATIC_RULES },
+			});
+		}
+	});
+
+	// As built today: neither print mode nor a resume changes the rule. A
+	// conversation first launched elsewhere and resumed on core gets it too.
+	test("in print mode and at a resume or continue Claude gets the hc rule on core and none outside it", async () => {
+		const { plain } = workspaces();
+		for (const overrides of [
+			{ mode: "print", args: ["summary"], preview: false },
+			{ passthrough: ["--resume", "x"], preview: false },
+			{ passthrough: ["--continue"], preview: false },
+		] as const) {
+			expect(
+				await prepared(
+					"claude",
+					plain,
+					core(),
+					proofSeams(process.pid),
+					overrides,
+				),
+			).toMatchObject({ extraAllowRules: { rules: ["Bash(hc:*)"] } });
+			expect(
+				await prepared("claude", plain, {}, refuseSeams(), overrides),
+			).not.toHaveProperty("extraAllowRules");
+		}
+	});
+
+	test("on core Codex gets no rule object", async () => {
+		const { plain, nested } = workspaces();
+		for (const cwd of [plain, nested])
+			expect(
+				await prepared("codex", cwd, core(), proofSeams(process.pid)),
+			).not.toHaveProperty("extraAllowRules");
 	});
 });
 
@@ -2952,21 +3082,30 @@ describe("the resume notice inside a host", () => {
 			],
 		] as const;
 
+	// On core a Codex launch also prints the Codex line, after the notice.
 	test("a resume and a fork print the line once, a new launch none", async () => {
 		const { cwd } = build("plain");
 		for (const [env, seams, host] of hosts()) {
+			const codexLine = (argv: readonly string[]) =>
+				argv.includes("codex") && "HC_TERMINAL_ID" in env
+					? `${CODEX_ON_CORE}\n`
+					: "";
 			for (const argv of RESUMES) {
 				const run = await execute(argv, cwd, {}, hostExtension(env, seams));
 				expect(run).toMatchObject({
 					code: 0,
-					stdout: `${notice(host)}\n`,
+					stdout: `${notice(host)}\n${codexLine(argv)}`,
 					stderr: "",
 				});
 				expect(run.records).toHaveLength(1);
 			}
 			for (const argv of [["hello"], ["--backend", "codex", "hello"]]) {
 				const run = await execute(argv, cwd, {}, hostExtension(env, seams));
-				expect(run).toMatchObject({ code: 0, stdout: "", stderr: "" });
+				expect(run).toMatchObject({
+					code: 0,
+					stdout: codexLine(argv),
+					stderr: "",
+				});
 			}
 		}
 	});
@@ -3098,6 +3237,157 @@ describe("the resume notice inside a host", () => {
 			expect(inside.stderr).toBe(outside.stderr);
 		}
 		expect(outside.direct).toEqual([]);
+	});
+});
+
+const CODEX_ON_CORE =
+	"shepherd: a Codex Shepherd on herdr-core is not supported in this version: shepherd tool will report no terminal host from its shell";
+
+// An interactive Codex launch in a core terminal prints one line before the
+// harness starts, with or without --no-daemon, and the launch goes on. Claude
+// on core, Codex on the TUI or outside both hosts, print mode and a preview
+// print none.
+describe("the Codex line on core", () => {
+	const core = () => ({
+		HC_TERMINAL_ID: "t7",
+		HC_TERMINAL_SOCKET: socketPath(),
+	});
+
+	test("a Codex launch on core prints the line and starts the harness", async () => {
+		const { cwd } = build("plain");
+		for (const argv of [
+			["--backend", "codex", "hello"],
+			["--backend", "codex", "hello", "--", "--no-daemon"],
+		]) {
+			const run = await execute(
+				argv,
+				cwd,
+				{},
+				hostExtension(core(), proofSeams(process.pid)),
+			);
+			expect(run).toMatchObject({
+				code: 0,
+				stdout: `${CODEX_ON_CORE}\n`,
+				stderr: "",
+			});
+			expect(run.records).toHaveLength(1);
+		}
+	});
+
+	test("Claude on core, and Codex on the TUI, outside both hosts or after a failed proof, print no line", async () => {
+		const { cwd } = build("plain");
+		for (const [backend, env, seams] of [
+			["claude", core(), proofSeams(process.pid)],
+			["codex", TUI_ENV, refuseSeams()],
+			["codex", {}, refuseSeams()],
+			["codex", core(), rejectingSeams()],
+			["codex", { ...TUI_ENV, ...core() }, refuseSeams()],
+			[
+				"codex",
+				{ ...TUI_ENV, TERM_PROGRAM: "ghostty", ...core() },
+				proofSeams(process.pid, undefined, "finished"),
+			],
+		] as const) {
+			const run = await execute(
+				["--backend", backend, "hello"],
+				cwd,
+				{},
+				hostExtension(env, seams),
+			);
+			expect(run).toMatchObject({ code: 0, stdout: "", stderr: "" });
+			expect(run.records).toHaveLength(1);
+		}
+	});
+
+	test("a Codex resume on core prints the notice, then the line", async () => {
+		const { cwd } = buildFrom({
+			cwd: "fallback",
+			files: {
+				"fallback/.shepherd/charter.md": "# Charter\n",
+				"fallback/.shepherd/config.json": JSON.stringify({
+					sessionPrefix: "bad prefix",
+				}),
+			},
+		});
+		const warning = `shepherd: ${join(cwd, ".shepherd", "config.json")}: sessionPrefix: must start with a letter and contain only letters, digits, and hyphens`;
+		const run = await execute(
+			["--backend", "codex", "--", "resume", "id"],
+			cwd,
+			{},
+			hostExtension(core(), proofSeams(process.pid)),
+		);
+		expect(run).toMatchObject({
+			code: 0,
+			stdout: `${warning}\nshepherd: terminal host: herdr-core, terminal t7; a resumed or forked conversation keeps the system prompt of its first launch, so if that launch was in another host, start a fresh conversation here\n${CODEX_ON_CORE}\n`,
+			stderr: "",
+		});
+		expect(run.records).toHaveLength(1);
+	});
+
+	test("print mode prints no line on either stream", async () => {
+		const { cwd } = build("plain");
+		const printed = async (env: Record<string, string>, seams: Seams) => {
+			const direct: string[] = [];
+			const spy = spyOn(process.stderr, "write").mockImplementation((chunk) => {
+				direct.push(String(chunk));
+				return true;
+			});
+			try {
+				const run = await execute(
+					[
+						"--backend",
+						"codex",
+						"--print",
+						"summary",
+						"--",
+						"--skip-git-repo-check",
+					],
+					cwd,
+					{},
+					hostExtension(env, seams),
+				);
+				return { ...run, direct };
+			} finally {
+				spy.mockRestore();
+			}
+		};
+		const outside = await printed({}, refuseSeams());
+		const inside = await printed(core(), proofSeams(process.pid));
+		expect(inside.code).toBe(0);
+		expect(inside.records).toHaveLength(1);
+		expect(inside.direct).toEqual([]);
+		expect(inside.stdout).toBe(outside.stdout);
+		expect(inside.stderr).toBe(outside.stderr);
+		expect(`${inside.stdout}${inside.stderr}`).not.toContain(CODEX_ON_CORE);
+	});
+
+	// A preview starts nothing: its prepare carries no line, the launch's does.
+	test("a preview's prepare carries no line, the launch's does", async () => {
+		const { cwd } = build("plain");
+		for (const isPreview of [true, false]) {
+			const ctx = context("codex", cwd, {
+				args: ["hello"],
+				preview: isPreview,
+			});
+			const result = await shepherd.prepare(ctx, {
+				...testToolEnv(ctx),
+				env: core(),
+				...proofSeams(process.pid),
+			});
+			const messages =
+				"beforeRunMessages" in result ? result.beforeRunMessages : undefined;
+			expect(messages ?? []).toEqual(isPreview ? [] : [CODEX_ON_CORE]);
+		}
+		const envelope = await preview(
+			["--backend", "codex"],
+			cwd,
+			hostExtension(core(), proofSeams(process.pid)),
+		);
+		expect({ code: envelope.code, stderr: envelope.stderr }).toEqual({
+			code: 0,
+			stderr: "",
+		});
+		expect(envelope.text).not.toContain(CODEX_ON_CORE);
 	});
 });
 

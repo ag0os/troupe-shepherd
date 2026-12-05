@@ -445,9 +445,10 @@ describe("header lines (O9, D14)", () => {
 });
 
 describe("software is a base package (O8, O2)", () => {
-	test("four embedded built-ins; software loads from packages/software", () => {
+	test("five embedded built-ins; software loads from packages/software", () => {
 		expect(builtInModules().map((m) => m.name)).toEqual([
 			"herdr.md",
+			"herdr-core.md",
 			"inter-agent.md",
 			"nested.md",
 			"root.md",

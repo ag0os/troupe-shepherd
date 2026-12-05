@@ -29,6 +29,7 @@ const titles = {
 };
 const bodySources = {
 	herdr: "system-prompts/shepherd/integrations/herdr.md",
+	"herdr-core": "system-prompts/shepherd/integrations/herdr-core.md",
 	"inter-agent": "system-prompts/shepherd/integrations/inter-agent.md",
 	nested: "system-prompts/shepherd/integrations/nested.md",
 	root: "system-prompts/shepherd/integrations/root.md",
@@ -295,6 +296,7 @@ test("a TUI prompt is the prechange prompt plus its Terminal host line", () => {
 describe("host modules by terminal host", () => {
 	const gates = { nested: true, root: true, software: true };
 	const herdrTitle = "# Integration: Herdr\n";
+	const coreTitle = "# Integration: herdr-core\n";
 	const hosts = {
 		none: {
 			env: {},
@@ -327,8 +329,8 @@ describe("host modules by terminal host", () => {
 	};
 	for (const [host, { env, line, seams }] of Object.entries(hosts)) {
 		for (const backend of backends) {
-			// Only the matching host module loads: none on core in this
-			// change, none outside both, and the gated line names no host.
+			// Only the matching host module loads: the core module on core,
+			// none outside both, and the gated line names no host.
 			test(`host-${host}.${backend}`, async () => {
 				const name = `host-${host}.${backend}`;
 				const cwd = build(name, gates);
@@ -345,6 +347,8 @@ describe("host modules by terminal host", () => {
 				);
 				expect(prompt).not.toContain(herdrTitle);
 				expect(prompt).not.toContain(pinnedBody("herdr"));
+				expect(prompt.includes(coreTitle)).toBe(host === "core");
+				expect(prompt.includes(pinnedBody("herdr-core"))).toBe(host === "core");
 				expect(prompt).toContain(pinnedBody("inter-agent"));
 				expect(prompt.split("- Terminal host:").length - 1).toBe(1);
 				expect(prompt).toContain(`${line}- Enclosing workspace: `);
@@ -360,6 +364,19 @@ describe("host modules by terminal host", () => {
 			});
 		}
 	}
+
+	// On the TUI the reverse of core: the Herdr module loads and the core
+	// module does not.
+	test("a TUI preview loads the Herdr module and not the core module", async () => {
+		for (const backend of backends) {
+			const name = `host-tui.${backend}`;
+			const prompt = await preview(backend, build(name, gates));
+			expect(prompt).toContain(herdrTitle);
+			expect(prompt).toContain(pinnedBody("herdr"));
+			expect(prompt).not.toContain(coreTitle);
+			expect(prompt).not.toContain(pinnedBody("herdr-core"));
+		}
+	});
 });
 
 // Strip only a leading delimiter block, independently of the production parser.

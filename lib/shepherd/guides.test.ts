@@ -61,6 +61,10 @@ describe("shipped guides and templates", () => {
 				"handoff",
 				"the handoff steps, what mid-flight means and what the user is told",
 			],
+			[
+				"herdr-core-handoff",
+				"the handoff's verify, release and close on herdr-core",
+			],
 			["memory", "the memory file format and what each type holds"],
 			[
 				"tools",

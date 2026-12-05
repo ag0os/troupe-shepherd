@@ -3,6 +3,9 @@ import { join } from "node:path";
 import herdrDoc from "../../system-prompts/shepherd/integrations/herdr.md" with {
 	type: "text",
 };
+import herdrCoreDoc from "../../system-prompts/shepherd/integrations/herdr-core.md" with {
+	type: "text",
+};
 import interAgentDoc from "../../system-prompts/shepherd/integrations/inter-agent.md" with {
 	type: "text",
 };
@@ -55,9 +58,14 @@ export type ModuleCatalog = {
 	 */
 	host?: HostKind;
 };
+/**
+ * The embedded built-ins, in prompt order. Each host module (`herdr`,
+ * `herdr-core`) is eligible only on its own terminal host.
+ */
 export function builtInModules(): ModuleCandidate[] {
 	return [
 		["herdr", herdrDoc],
+		["herdr-core", herdrCoreDoc],
 		["inter-agent", interAgentDoc],
 		["nested", nestedDoc],
 		["root", rootDoc],
