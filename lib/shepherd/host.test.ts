@@ -9,6 +9,7 @@ import {
 	type EnvHost,
 	type Host,
 	hostFromEnv,
+	PARENT_PID_TIMEOUT_MS,
 	psParentPid,
 } from "./host";
 import type { ToolEnv } from "./sessions";
@@ -320,6 +321,46 @@ describe("core only when the terminal is live and an ancestor", () => {
 			reason: "the ancestor walk passed 64 steps",
 		},
 	];
+	// Each step of the walk has its own time (2000 ms by default): a hung `ps`
+	// ends the walk with a reason, and slow steps that each answer in time do not.
+	const STEP_MS = 50;
+	const slowly =
+		(ms: number, parent: (pid: number) => number) => (pid: number) =>
+			new Promise<number>((resolve) =>
+				setTimeout(() => resolve(parent(pid)), ms),
+			);
+	const upFromSelf = (pid: number) => (pid === SELF ? 900001 : pid + 1);
+
+	test("the default time of a step is two seconds", () => {
+		expect(PARENT_PID_TIMEOUT_MS).toBe(2000);
+	});
+
+	test("three steps that each answer inside the step's time reach core, though together they pass it", async () => {
+		const s = scenario({
+			env: CORE,
+			sockets: { [SOCKET]: reply(record({ pid: 900003 })) },
+			parents: {},
+		});
+		s.toolEnv.parentPid = slowly(30, upFromSelf);
+		expect(await detectHost(s.toolEnv, STEP_MS)).toEqual({
+			kind: "core",
+			terminal: "t1k",
+			socket: SOCKET,
+			mismatch: false,
+		});
+	});
+
+	test("a second step that never answers ends the walk, naming its pid", async () => {
+		const s = scenario({ env: CORE, sockets: { [SOCKET]: LIVE }, parents: {} });
+		s.toolEnv.parentPid = (pid) =>
+			pid === SELF ? Promise.resolve(900001) : new Promise<number>(() => {});
+		expect(await detectHost(s.toolEnv, STEP_MS)).toEqual({
+			kind: "none",
+			reason: `the ancestor walk failed: no parent pid for 900001 within ${STEP_MS} ms`,
+			mismatch: false,
+		});
+	});
+
 	for (const c of cases)
 		test(`${c.name}: ${c.reason ?? "core"}`, async () => {
 			const s = scenario({

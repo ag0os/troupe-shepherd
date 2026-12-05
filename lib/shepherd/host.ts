@@ -19,6 +19,8 @@ export type EnvHost =
 	| { kind: "needs-proof"; terminal: string; mismatch: boolean };
 
 const MAX_ANCESTOR_STEPS = 64;
+/** What one step of the ancestor walk may take before the walk gives up, by default. */
+export const PARENT_PID_TIMEOUT_MS = 2000;
 
 type Env = ToolEnv["env"];
 
@@ -43,9 +45,13 @@ export function hostFromEnv(env: Env): EnvHost {
 /**
  * Which host this process runs in. Core only when the named terminal's record,
  * read over the core's socket, is live and its pid is this process or one of
- * its ancestors. Never runs `hc`, never throws.
+ * its ancestors. Never runs `hc`, never throws. `stepMs` is what one step of
+ * the ancestor walk may take.
  */
-export async function detectHost(toolEnv: ToolEnv): Promise<Host> {
+export async function detectHost(
+	toolEnv: ToolEnv,
+	stepMs = PARENT_PID_TIMEOUT_MS,
+): Promise<Host> {
 	const fromEnv = hostFromEnv(toolEnv.env);
 	if (fromEnv.kind !== "needs-proof") return fromEnv;
 	const { terminal, mismatch } = fromEnv;
@@ -58,7 +64,7 @@ export async function detectHost(toolEnv: ToolEnv): Promise<Host> {
 	if (record.state !== "live") return none(`terminal ${terminal} has finished`);
 	const outside = `this process does not run inside terminal ${terminal}`;
 	if (typeof record.pid !== "number") return none(outside);
-	const failure = await ancestorWalk(toolEnv, record.pid, outside);
+	const failure = await ancestorWalk(toolEnv, record.pid, outside, stepMs);
 	if (failure) return none(failure);
 	return { kind: "core", terminal, socket: found.socket, mismatch };
 }
@@ -137,6 +143,7 @@ async function ancestorWalk(
 	toolEnv: ToolEnv,
 	target: number,
 	outside: string,
+	stepMs: number,
 ): Promise<string | null> {
 	const parentPid =
 		toolEnv.parentPid ??
@@ -148,10 +155,29 @@ async function ancestorWalk(
 		if (steps === MAX_ANCESTOR_STEPS)
 			return `the ancestor walk passed ${MAX_ANCESTOR_STEPS} steps`;
 		try {
-			pid = await parentPid(pid);
+			pid = await withinStepTime(parentPid(pid), pid, stepMs);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			return `the ancestor walk failed: ${message}`;
 		}
 	}
+}
+
+/**
+ * A hung `ps` must not hold the walk: the step's answer, or an error after
+ * `stepMs`. A hung `ps` is not stopped here; the runner ends it when the run ends.
+ */
+function withinStepTime(
+	step: Promise<number>,
+	pid: number,
+	stepMs: number,
+): Promise<number> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const late = new Promise<never>((_, reject) => {
+		timer = setTimeout(
+			() => reject(new Error(`no parent pid for ${pid} within ${stepMs} ms`)),
+			stepMs,
+		);
+	});
+	return Promise.race([step, late]).finally(() => clearTimeout(timer));
 }
