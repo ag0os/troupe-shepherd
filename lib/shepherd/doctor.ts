@@ -326,23 +326,26 @@ export async function runDoctor(
 			);
 	}
 	const shepherd = onPath("shepherd");
+	// The executable path made absolute against the launch directory, once, for
+	// the comparison and every edit: a relative link target would resolve from
+	// the link's directory.
+	const execPath =
+		toolEnv.execPath === undefined || isAbsolute(toolEnv.execPath)
+			? toolEnv.execPath
+			: join(toolEnv.cwd, toolEnv.execPath);
 	// A program a core starts directly reads no shell rc, so in a core
-	// terminal's environment the remedy is a link on the core's own PATH. A
-	// relative link target resolves from the link's directory, so the target is
-	// made absolute against the launch directory.
+	// terminal's environment the remedy is a link on the core's own PATH.
 	const linkEdit = (execPath: string) => {
-		const target = quote(
-			isAbsolute(execPath) ? execPath : join(toolEnv.cwd, execPath),
-		);
+		const target = quote(execPath);
 		if (shepherd)
 			return `${quote(shepherd)} comes first on PATH: check it is an old shepherd, then replace it with a link: ln -sf ${target} ${quote(shepherd)}`;
 		return hc
 			? `link it beside hc, on the PATH the core was started with: ln -s ${target} ${quote(join(dirname(hc), "shepherd"))}`
 			: `link it into a directory on the PATH the core was started with: ln -s ${target} <that directory>/shepherd`;
 	};
-	if (!toolEnv.execPath)
+	if (!execPath)
 		add("path:shepherd", "skip", "Shepherd executable path not provided");
-	else if (shepherd && realpath(shepherd) === realpath(toolEnv.execPath))
+	else if (shepherd && realpath(shepherd) === realpath(execPath))
 		add("path:shepherd", "ok", `shepherd on PATH: ${shepherd}`);
 	else
 		add(
@@ -351,8 +354,8 @@ export async function runDoctor(
 			shepherd ? "shepherd on PATH is not this binary" : "shepherd not on PATH",
 			undefined,
 			hostFromEnv(env).kind === "needs-proof"
-				? linkEdit(toolEnv.execPath)
-				: `add to your shell rc: export PATH=${quote(dirname(toolEnv.execPath))}:"$PATH"`,
+				? linkEdit(execPath)
+				: `add to your shell rc: export PATH=${quote(dirname(execPath))}:"$PATH"`,
 		);
 	if (!hc) add("core:version", "skip", "hc not on PATH; version check skipped");
 	else {

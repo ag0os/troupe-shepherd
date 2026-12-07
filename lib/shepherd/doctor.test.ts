@@ -320,6 +320,26 @@ describe("doctor filesystem checks", () => {
 			`link it beside hc, on the PATH the core was started with: ln -s '${f.home}/launcher/shepherd' '${f.bin}/shepherd'`,
 		);
 	});
+	// The executable path is made absolute against the launch directory once,
+	// before the comparison and every edit that prints it.
+	test("a relative executable path that is the shepherd on PATH is ok, and the shell rc edit prints an absolute directory", async () => {
+		const f = fixture({
+			bins: ["claude", "codex", "herdr", "hc", "jq", "shepherd"],
+		});
+		f.toolEnv.env = { ...f.toolEnv.env, HC_TERMINAL_ID: "t2" };
+		f.toolEnv.cwd = f.root;
+		f.toolEnv.execPath = "bin/shepherd";
+		expect(check(await f.run(), "path:shepherd")).toMatchObject({
+			status: "ok",
+		});
+		f.toolEnv.env = { PATH: f.bin };
+		chmodSync(f.put("launcher/shepherd", ""), 0o755);
+		f.toolEnv.cwd = f.home;
+		f.toolEnv.execPath = "launcher/shepherd";
+		expect(check(await f.run(), "path:shepherd").edit).toBe(
+			`add to your shell rc: export PATH='${f.home}/launcher':"$PATH"`,
+		);
+	});
 	test("in a core terminal without hc on PATH, the edit names a directory on the core's PATH", async () => {
 		const f = fixture();
 		f.toolEnv.env = { ...f.toolEnv.env, HC_TERMINAL_ID: "t2" };

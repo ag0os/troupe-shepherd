@@ -47,6 +47,6 @@ test("core handoff guide whole section: When a line releases a session to you", 
 
 test("core handoff guide whole section: A second handoff before the first close", () => {
 	expect(part(source(), "A second handoff before the first close")).toBe(
-		"\nWhile a released session is still on the user's screen, start your own successor with `--parent` that terminal, and note the pending close in `CURRENT.md`. Your successor closes you as above, and closes that session, by its own release line, once the user has typed a message to it or its own record carries `herdr.tab`.\n",
+		"\nWhile a released session is still on the user's screen, start your own successor with `--parent` that terminal, and note the pending close in `CURRENT.md`. Your successor closes you as above, and closes that session, by that session's release line, once the user has typed a message to your successor or your successor's record carries `herdr.tab`.\n",
 	);
 });

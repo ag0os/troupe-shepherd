@@ -90,6 +90,7 @@ const fixed: [string, string[]][] = [
 			"Do not put a delegate in the user's window on your own",
 			"your successor at a handoff aside",
 			"When the user asks to see or talk with one",
+			"and your own record carries `herdr.space`",
 			'run `hc label <address> "herdr.space=<that value>"`',
 			"the app then shows it as a tab",
 			"with none on your record, give the user its address",
@@ -121,14 +122,16 @@ test("core module: hc interrupt is named once, for a working delegate", () => {
 test("core module: no sentence says removing a label hides a tab", () => {
 	// An empty herdr.space value, or a bare mention of removing it, counts as
 	// removing the label.
+	// After the split a sentence holds no sentence end, so `.*` stays inside it.
 	const removals = [
-		/\b(remov|delet|drop|clear|unset|strip)\w*[^.]*\blabel/i,
-		/\blabel\w*[^.]*\b(remov|delet|drop|clear|unset|strip)/i,
-		/herdr\.space=["'\s]/,
-		/\b(remov|delet|drop|clear|unset|strip)\w*[^.]*herdr\.space/i,
+		/\b(remov|delet|drop|clear|unset|strip)\w*.*\blabel/i,
+		/\blabel\w*.*\b(remov|delet|drop|clear|unset|strip)/i,
+		/herdr\.space=(["'`\s)\]},;:!?]|$)/,
+		/\b(remov|delet|drop|clear|unset|strip)\w*.*herdr\.space/i,
+		/herdr\.space.*\b(remov|delet|drop|clear|unset|strip)/i,
 	];
 	const hiding =
-		/\b(hide|hides|hiding|hidden|no longer show|out of the window|leaves? the window|closes? the tab|removes? the tab|tab closes)/i;
+		/\b(hide|hides|hiding|hidden|no longer show|out of the window|leaves? the window|(close|closes|remove|removes) (the|a|its|that) tab|tab closes)/i;
 	const sentences = body()
 		.split(/(?<=[.!?])\s+|\n/)
 		.filter(
