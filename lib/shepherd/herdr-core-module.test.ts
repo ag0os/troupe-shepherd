@@ -88,6 +88,7 @@ const fixed: [string, string[]][] = [
 		"a delegate enters the user's window only when asked",
 		[
 			"Do not put a delegate in the user's window on your own",
+			"your successor at a handoff aside",
 			'run `hc label <address> "herdr.space=<the herdr.space of your own record>"`',
 		],
 	],

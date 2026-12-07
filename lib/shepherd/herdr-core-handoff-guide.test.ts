@@ -35,7 +35,7 @@ test("core handoff guide whole section: Handing off", () => {
 
 test("core handoff guide whole section: Once released", () => {
 	expect(part(source(), "Once released")).toBe(
-		"\nTake no work and write nothing to the record. If the user types to you, read the journal, name the session that took over last, and say again to message it in its tab. Only the user's word undoes a release, and only while no takeover line follows it: then journal `release undone`, and read the journal: if a takeover line stands before yours, the undo is void: point the user to the successor. After a takeover line, point the user to the successor.\n",
+		"\nTake no work and write nothing to the record. If the user types to you, read the journal, name the session that took over last, and say again to message it in its tab, after keeping it as a tab if its record carries neither a `herdr.space` nor a `herdr.tab` label. Only the user's word undoes a release, and only while no takeover line follows it: then journal `release undone`, and read the journal: if a takeover line stands before yours, the undo is void: point the user to the successor. After a takeover line, point the user to the successor.\n",
 	);
 });
 

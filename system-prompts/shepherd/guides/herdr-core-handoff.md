@@ -12,7 +12,7 @@ Read this beside `shepherd tool guide handoff`, before a handoff on herdr-core a
 
 ## Once released
 
-Take no work and write nothing to the record. If the user types to you, read the journal, name the session that took over last, and say again to message it in its tab. Only the user's word undoes a release, and only while no takeover line follows it: then journal `release undone`, and read the journal: if a takeover line stands before yours, the undo is void: point the user to the successor. After a takeover line, point the user to the successor.
+Take no work and write nothing to the record. If the user types to you, read the journal, name the session that took over last, and say again to message it in its tab, after keeping it as a tab if its record carries neither a `herdr.space` nor a `herdr.tab` label. Only the user's word undoes a release, and only while no takeover line follows it: then journal `release undone`, and read the journal: if a takeover line stands before yours, the undo is void: point the user to the successor. After a takeover line, point the user to the successor.
 
 ## When a line releases a session to you
 
