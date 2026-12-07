@@ -285,8 +285,40 @@ describe("doctor filesystem checks", () => {
 		expect(check(await f.run(), "path:shepherd")).toMatchObject({
 			status: "gap",
 			summary: "shepherd on PATH is not this binary",
-			edit,
+			edit: `'${f.bin}/shepherd' comes first on PATH: check it is an old shepherd, then replace it with a link: ln -sf '${f.home}/launcher/shepherd' '${f.bin}/shepherd'`,
 		});
+	});
+	// A link beside hc does nothing when another shepherd comes earlier on PATH,
+	// so the edit names the file found there.
+	test("in a core terminal, another shepherd earlier on PATH than hc is named and replaced", async () => {
+		const f = fixture({ bins: ["claude", "codex", "herdr", "hc", "jq"] });
+		const earlier = join(f.root, "earlier");
+		mkdirSync(earlier);
+		writeFileSync(join(earlier, "shepherd"), "");
+		chmodSync(join(earlier, "shepherd"), 0o755);
+		f.toolEnv.env = {
+			...f.toolEnv.env,
+			PATH: `${earlier}:${f.bin}`,
+			HC_TERMINAL_ID: "t2",
+		};
+		f.toolEnv.execPath = f.put("launcher/shepherd", "");
+		chmodSync(f.toolEnv.execPath, 0o755);
+		expect(check(await f.run(), "path:shepherd")).toMatchObject({
+			status: "gap",
+			summary: "shepherd on PATH is not this binary",
+			edit: `'${earlier}/shepherd' comes first on PATH: check it is an old shepherd, then replace it with a link: ln -sf '${f.home}/launcher/shepherd' '${earlier}/shepherd'`,
+		});
+	});
+	// A relative link target resolves from the link's directory, so a relative
+	// executable path is resolved against the launch directory first.
+	test("in a core terminal, a relative executable path is printed absolute in the link edit", async () => {
+		const f = fixture({ bins: ["claude", "codex", "herdr", "hc", "jq"] });
+		f.toolEnv.env = { ...f.toolEnv.env, HC_TERMINAL_ID: "t2" };
+		chmodSync(f.put("launcher/shepherd", ""), 0o755);
+		f.toolEnv.execPath = "launcher/shepherd";
+		expect(check(await f.run(), "path:shepherd").edit).toBe(
+			`link it beside hc, on the PATH the core was started with: ln -s '${f.home}/launcher/shepherd' '${f.bin}/shepherd'`,
+		);
 	});
 	test("in a core terminal without hc on PATH, the edit names a directory on the core's PATH", async () => {
 		const f = fixture();

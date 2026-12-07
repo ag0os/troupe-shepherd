@@ -327,11 +327,19 @@ export async function runDoctor(
 	}
 	const shepherd = onPath("shepherd");
 	// A program a core starts directly reads no shell rc, so in a core
-	// terminal's environment the remedy is a link on the core's own PATH.
-	const linkEdit = (execPath: string) =>
-		hc
-			? `link it beside hc, on the PATH the core was started with: ln -s ${quote(execPath)} ${quote(join(dirname(hc), "shepherd"))}`
-			: `link it into a directory on the PATH the core was started with: ln -s ${quote(execPath)} <that directory>/shepherd`;
+	// terminal's environment the remedy is a link on the core's own PATH. A
+	// relative link target resolves from the link's directory, so the target is
+	// made absolute against the launch directory.
+	const linkEdit = (execPath: string) => {
+		const target = quote(
+			isAbsolute(execPath) ? execPath : join(toolEnv.cwd, execPath),
+		);
+		if (shepherd)
+			return `${quote(shepherd)} comes first on PATH: check it is an old shepherd, then replace it with a link: ln -sf ${target} ${quote(shepherd)}`;
+		return hc
+			? `link it beside hc, on the PATH the core was started with: ln -s ${target} ${quote(join(dirname(hc), "shepherd"))}`
+			: `link it into a directory on the PATH the core was started with: ln -s ${target} <that directory>/shepherd`;
+	};
 	if (!toolEnv.execPath)
 		add("path:shepherd", "skip", "Shepherd executable path not provided");
 	else if (shepherd && realpath(shepherd) === realpath(toolEnv.execPath))

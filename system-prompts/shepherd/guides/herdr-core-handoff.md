@@ -8,7 +8,7 @@ Read this beside `shepherd tool guide handoff`, before a handoff on herdr-core a
 2. Wait for it with `hc wait` and read its screen. If the answer falls short, send a follow-up, or end it and start another. Nothing is released yet.
 3. Run `hc get` on your own address and journal, from that record: `released <address> (<your session name>, <status.app>, pid <foreground.pid>) to <its name>: close authorized`.
 4. Send it one line: read the journal.
-5. Give the user your last message: which session took over, which of your open questions it holds, and: message it in its tab; it closes this tab, so do not close it yourself. If its record carries neither a `herdr.space` nor a `herdr.tab` label, add: keep it as a tab first. Add in a clause that your delegates leave the window and stay in core, where the successor finds them. Then stop.
+5. Give the user your last message: which session took over, which of your open questions it holds, and: message it in its tab; it closes this tab, so do not close it yourself. If its record carries neither a `herdr.space` nor a `herdr.tab` label, add: keep it as a tab first. If you have live delegates, add in a clause that they leave the window and stay in core, where the successor finds them. Then stop.
 
 ## Once released
 
@@ -20,11 +20,11 @@ Act on the journal line, never on the send, and not if a later line undoes it.
 
 1. Journal `took over from <its session name> as <yours>`, then read the journal: if a `release undone` stands between the release and your line, stop and tell the user. Otherwise you are the one writer.
 2. Run `hc wait` on the released address until its status is no longer `working`: its last message is then out.
-3. Close it with `hc kill`, then `hc rm`, once `hc get` on that address shows what the line names: an agent, stopped, with that harness and that `foreground.pid`, and for Claude a title equal to that session name. Where its record carries a `herdr.tab` label, it is a tab on the user's screen: close it only once the user has typed a message to you in your own terminal, which shows they reach you, or your own record carries `herdr.tab`. The one line the released session sends you is not that message. Nothing wakes you when a label changes, so check at each new turn.
+3. Close it with `hc kill`, then `hc rm`, once `hc get` on that address shows what the line names: an agent, stopped, with that harness and that `foreground.pid`, and for Claude a title equal to that session name. Where its record carries a `herdr.tab` or a `herdr.space` label, it is a tab on the user's screen: close it only once the user has typed a message to you in your own terminal, which shows they reach you, or your own record carries `herdr.tab`. A send from the released session, a delegate or a peer is not that message; one can arrive untagged, so judge by what it says. Nothing wakes you when a label changes, so check at each new turn.
 4. With no status there, any mismatch, or a failed close, leave it open and tell the user.
 
 The kill of a tab the app opened ends the tab's shell and the tab. Until it is closed, a released session may show as `session-unrecorded` in `shepherd tool check --status`: leave it.
 
 ## A second handoff before the first close
 
-While a released session is still on the user's screen, start your own successor with `--parent` that terminal, and note the pending close in `CURRENT.md`. Your successor closes you as above, and closes that session, by its own release line, on the same signal.
+While a released session is still on the user's screen, start your own successor with `--parent` that terminal, and note the pending close in `CURRENT.md`. Your successor closes you as above, and closes that session, by its own release line, once the user has typed a message to it or its own record carries `herdr.tab`.
