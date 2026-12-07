@@ -340,6 +340,11 @@ describe("doctor filesystem checks", () => {
 			`add to your shell rc: export PATH='${f.home}/launcher':"$PATH"`,
 		);
 	});
+	test("an empty executable path skips the shepherd check", async () => {
+		const f = fixture();
+		f.toolEnv.execPath = "";
+		expect(check(await f.run(), "path:shepherd").status).toBe("skip");
+	});
 	test("in a core terminal without hc on PATH, the edit names a directory on the core's PATH", async () => {
 		const f = fixture();
 		f.toolEnv.env = { ...f.toolEnv.env, HC_TERMINAL_ID: "t2" };

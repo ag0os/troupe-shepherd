@@ -126,7 +126,7 @@ test("core module: no sentence says removing a label hides a tab", () => {
 	const removals = [
 		/\b(remov|delet|drop|clear|unset|strip)\w*.*\blabel/i,
 		/\blabel\w*.*\b(remov|delet|drop|clear|unset|strip)/i,
-		/herdr\.space=(["'`\s)\]},;:!?]|$)/,
+		/herdr\.space=(["'`\s)\]},;:.!?]|$)/,
 		/\b(remov|delet|drop|clear|unset|strip)\w*.*herdr\.space/i,
 		/herdr\.space.*\b(remov|delet|drop|clear|unset|strip)/i,
 	];

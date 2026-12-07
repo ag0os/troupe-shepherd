@@ -330,7 +330,7 @@ export async function runDoctor(
 	// the comparison and every edit: a relative link target would resolve from
 	// the link's directory.
 	const execPath =
-		toolEnv.execPath === undefined || isAbsolute(toolEnv.execPath)
+		!toolEnv.execPath || isAbsolute(toolEnv.execPath)
 			? toolEnv.execPath
 			: join(toolEnv.cwd, toolEnv.execPath);
 	// A program a core starts directly reads no shell rc, so in a core
