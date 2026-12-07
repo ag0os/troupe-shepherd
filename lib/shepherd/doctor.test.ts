@@ -265,6 +265,55 @@ describe("doctor filesystem checks", () => {
 			edit,
 		});
 	});
+	// A program a core starts directly reads no shell rc, so in a core
+	// terminal's environment the remedy for a missing shepherd is a link on the
+	// PATH the core started with, beside hc when hc is on PATH. Doctor judges
+	// the PATH it runs with and never asks a core.
+	test("in a core terminal, the shepherd gap's edit is a link beside hc, not a shell rc line", async () => {
+		const f = fixture({ bins: ["claude", "codex", "herdr", "hc", "jq"] });
+		f.toolEnv.env = { ...f.toolEnv.env, HC_TERMINAL_ID: "t2" };
+		f.toolEnv.execPath = f.put("launcher/shepherd", "");
+		chmodSync(f.toolEnv.execPath, 0o755);
+		const edit = `link it beside hc, on the PATH the core was started with: ln -s '${f.home}/launcher/shepherd' '${f.bin}/shepherd'`;
+		expect(check(await f.run(), "path:shepherd")).toMatchObject({
+			status: "gap",
+			summary: "shepherd not on PATH",
+			edit,
+		});
+		writeFileSync(join(f.bin, "shepherd"), "");
+		chmodSync(join(f.bin, "shepherd"), 0o755);
+		expect(check(await f.run(), "path:shepherd")).toMatchObject({
+			status: "gap",
+			summary: "shepherd on PATH is not this binary",
+			edit,
+		});
+	});
+	test("in a core terminal without hc on PATH, the edit names a directory on the core's PATH", async () => {
+		const f = fixture();
+		f.toolEnv.env = { ...f.toolEnv.env, HC_TERMINAL_ID: "t2" };
+		f.toolEnv.execPath = f.put("launcher/shepherd", "");
+		chmodSync(f.toolEnv.execPath, 0o755);
+		expect(check(await f.run(), "path:shepherd")).toMatchObject({
+			status: "gap",
+			summary: "shepherd not on PATH",
+			edit: `link it into a directory on the PATH the core was started with: ln -s '${f.home}/launcher/shepherd' <that directory>/shepherd`,
+		});
+	});
+	test("in a core terminal a shepherd on PATH is ok, and the Herdr TUI keeps the shell rc edit", async () => {
+		const f = fixture({ bins: ["claude", "codex", "herdr", "hc", "jq"] });
+		f.toolEnv.env = { ...f.toolEnv.env, HC_TERMINAL_ID: "t2" };
+		f.toolEnv.execPath = join(f.bin, "claude");
+		symlinkSync(f.toolEnv.execPath, join(f.bin, "shepherd"));
+		expect(check(await f.run(), "path:shepherd")).toMatchObject({
+			status: "ok",
+		});
+		f.toolEnv.execPath = f.put("launcher/shepherd", "");
+		chmodSync(f.toolEnv.execPath, 0o755);
+		f.toolEnv.env = { ...f.toolEnv.env, HERDR_ENV: "1", TERM_PROGRAM: "herdr" };
+		expect(check(await f.run(), "path:shepherd").edit).toBe(
+			`add to your shell rc: export PATH='${f.home}/launcher':"$PATH"`,
+		);
+	});
 
 	test("everything present, stable table order, no external commands", async () => {
 		const f = fixture();

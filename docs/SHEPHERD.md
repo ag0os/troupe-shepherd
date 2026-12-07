@@ -328,7 +328,7 @@ Init writes no `charter.md`. Launch Shepherd afterwards to agree the charter; `s
 | `path:herdr` | Herdr is executable on PATH; absence skips this and its hook checks |
 | `path:hc` | herdr-core's `hc` is executable on PATH; absence skips this and the version check |
 | `path:jq` | `jq` is executable on PATH for the status line |
-| `path:shepherd` | Shepherd on PATH resolves to this binary, comparing realpaths |
+| `path:shepherd` | Shepherd on PATH resolves to this binary, comparing realpaths on the PATH doctor itself runs with; with `HC_TERMINAL_ID` set outside the Herdr TUI the edit for a gap is a link on the PATH the core was started with, beside `hc` when `hc` is on PATH, not a shell rc line |
 | `core:version` | `hc --version` reports 0.1.22 or later; the only command doctor runs |
 | `host:variables` | Which terminal host's variables the environment carries; both at once is a gap. It reads variables and does not verify the host |
 | `packages:base` | The base package location, `packages/` in the binary's checkout, exists and holds at least one package; without it the binary composes without software |

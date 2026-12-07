@@ -326,6 +326,12 @@ export async function runDoctor(
 			);
 	}
 	const shepherd = onPath("shepherd");
+	// A program a core starts directly reads no shell rc, so in a core
+	// terminal's environment the remedy is a link on the core's own PATH.
+	const linkEdit = (execPath: string) =>
+		hc
+			? `link it beside hc, on the PATH the core was started with: ln -s ${quote(execPath)} ${quote(join(dirname(hc), "shepherd"))}`
+			: `link it into a directory on the PATH the core was started with: ln -s ${quote(execPath)} <that directory>/shepherd`;
 	if (!toolEnv.execPath)
 		add("path:shepherd", "skip", "Shepherd executable path not provided");
 	else if (shepherd && realpath(shepherd) === realpath(toolEnv.execPath))
@@ -336,7 +342,9 @@ export async function runDoctor(
 			"gap",
 			shepherd ? "shepherd on PATH is not this binary" : "shepherd not on PATH",
 			undefined,
-			`add to your shell rc: export PATH=${quote(dirname(toolEnv.execPath))}:"$PATH"`,
+			hostFromEnv(env).kind === "needs-proof"
+				? linkEdit(toolEnv.execPath)
+				: `add to your shell rc: export PATH=${quote(dirname(toolEnv.execPath))}:"$PATH"`,
 		);
 	if (!hc) add("core:version", "skip", "hc not on PATH; version check skipped");
 	else {
