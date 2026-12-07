@@ -78,6 +78,19 @@ const fixed: [string, string[]][] = [
 		"a send into a shell is reported",
 		["A send whose result shows no status went into a shell: tell the user"],
 	],
+	[
+		"a Claude delegate at turn 0 is matched without a title, for keys only",
+		[
+			"A Claude delegate `blocked` at turn 0 has no title yet: for `keys` only, match it on label, pid and harness.",
+		],
+	],
+	[
+		"a delegate enters the user's window only when asked",
+		[
+			"Do not put a delegate in the user's window on your own",
+			'run `hc label <address> "herdr.space=<the herdr.space of your own record>"`',
+		],
+	],
 ];
 for (const [name, strings] of fixed)
 	test(`core module: ${name}`, () => {
@@ -97,6 +110,23 @@ test("core module: every --force is refused", () => {
 test("core module: hc interrupt is named once, for a working delegate", () => {
 	expect(count(body(), "hc interrupt")).toBe(1);
 	expect(body()).toContain("`hc interrupt` stops a working delegate's turn");
+});
+
+// Labelling a delegate into the user's window was seen to work; removing that
+// label was not seen to hide it again, so no sentence may promise it.
+test("core module: no sentence says removing a label hides a tab", () => {
+	const removal = /\b(remov|delet|drop|clear|unset|strip)\w*[^.]*\blabel/i;
+	const removalAfter = /\blabel\w*[^.]*\b(remov|delet|drop|clear|unset|strip)/i;
+	const hiding =
+		/\b(hide|hides|hidden|no longer show|out of the window|leaves? the window|closes? the tab|removes? the tab)/i;
+	const sentences = body()
+		.split(/(?<=[.:;])\s+|\n/)
+		.filter(
+			(sentence) =>
+				(removal.test(sentence) || removalAfter.test(sentence)) &&
+				hiding.test(sentence),
+		);
+	expect(sentences).toEqual([]);
 });
 
 test("core module: a resume names no resume command", () => {
