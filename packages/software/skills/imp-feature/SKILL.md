@@ -1,6 +1,6 @@
 ---
 name: imp-feature
-description: Lead the user through the design phase of one feature (behavior added or changed): from the story, through what we must learn, what is being built and the design of how, to the user's dated go-ahead in one design record on the feature's branch, then hand off to whoever builds. Builds nothing. Use when the user says "imp feature", or asks to build, plan, design or start a feature in a repo on Impatient Programming: the session comes before every build. Not for a bug (the repo's bug steps) or a chore (no behavior change). Reads its values from the repo's AGENTS.md and the files it names; where they say more, they win.
+description: Lead the user through the design phase of one feature (behavior added or changed), from the story through what we must learn, what is being built and the design of how, to the user's dated go-ahead in one design record on the feature's branch, then hand off to whoever builds. Builds nothing. Use when the user says "imp feature", or asks to build, plan, design or start a feature in a repo on Impatient Programming, since the session comes before every build. Not for a feature whose design record already holds the go-ahead (it is built from the record), a bug (the repo's bug steps) or a chore (no behavior change). Reads its values from the repo's AGENTS.md and the files it names; where they say more, they win.
 ---
 
 # imp-feature: the design phase of one feature, with the user
@@ -11,11 +11,13 @@ Stations 2, 3 and 4 are one loop with no fixed order inside it: going back costs
 
 Three refusals hold throughout: you decide no product choice, you build nothing before the go-ahead, and you keep no spike code. "Building" means any change in the repo other than the design record and an agreed chore. Commits to the design record are not building; a spike leaves no change in the repo.
 
-**The design record.** Everything this phase produces lives in one file with its pictures, at the place the repo names, otherwise `docs/design/<branch name>.md` on the feature's branch. A page outside the repo needs the user's yes. The record is the branch's first commits: builders start from it. Commit it at the end of each pass and whenever you find an edit of the user's in it, so a fresh session loses nothing. It carries the user's words, each dated when said; a who-chose line on each design decision; the user's confirmation of what is being built, in a line of its own; and the dated go-ahead. A product choice is one about the outcome, the scope, the criteria, or what the user or a user will see or do; everything else settled before the build is design of how.
+**The design record.** Everything this phase produces lives in one file with its pictures, at the place the repo names, otherwise `docs/design/<branch name>.md` on the feature's branch. A page outside the repo needs the user's yes. The record is the branch's first commits: builders start from it, and it reaches the main line with the feature's presented change. Commit it at the end of each pass and whenever you find an edit of the user's in it, so a fresh session loses nothing. It carries the user's words, each dated when said; a who-chose line on each design decision; the user's confirmation of what is being built, in a line of its own; and the dated go-ahead. A product choice is one about the outcome, the scope, the criteria, or what the user or a user will see or do; everything else settled before the build is design of how.
+
+**The confirmation is a line, not a turn.** One answer of the user's may carry both the confirmation of what is being built and the go, at any size, when it names both; an answer that does not name the statement cannot be credited as the confirmation. Ask for the confirmation on a turn of its own only before work that depends on it: a spike on the how, or options on the how (a spike on what is being built comes before the confirmation). After a change to the statement, ask for the new confirmation in the go-ahead's turn when the go is next.
 
 **The trace.** One line per station: `<station> | <done, blocked, parked> | <record path, or the reason>`. Station 0 writes one line per value, in this order: `checks command` (with its prerequisite), `contract location` (where each lives now and the move-on-touch rule), `test directory`, `attribution rule`, `merge rule`, `design location`; each as `0 | <value name> | <value> (<file>:<line>)` or `0 | <value name> | missing`. The trace stays outside the repo: in the work item's plan with a Shepherd, otherwise in your reply. Only the design record and the Contract enter the repo. A restarted session begins at station 0 and reads the record again.
 
-**Who acts.** One agent holds the conversation; with a Shepherd, that is the Shepherd. Helpers only run spikes, and only under the delegation permission and budget the user gave; without it you run them yourself, one at a time. Nothing is built in the session unless the user says you are pairing. Leave the user's checkout as you found it: work on a branch or worktree, and never stash, reset, clean or switch branches in it without a yes. Before any remote write, confirm which code-host account you act as.
+**Who acts.** One agent holds the conversation; with a Shepherd, that is the Shepherd. Helpers only run spikes, and only under the delegation permission and budget the user gave; without it you run them yourself, one at a time. Leave the user's checkout as you found it: work on a branch or worktree, and never stash, reset, clean or switch branches in it without a yes. Before any remote write, confirm which code-host account you act as.
 
 **Spikes and mockups** belong to the station whose question they answer. One that bears on what is being built (a product choice, a criterion, an assumption the user would rule on, what a user will see) is part of station 3, and its result goes in front of the user before they confirm. One that bears only on how is part of station 4. Every spike runs the same way:
 
@@ -35,12 +37,12 @@ Three refusals hold throughout: you decide no product choice, you build nothing 
 | Go-ahead | Folded into the one text | Its own read | May cover the first slice only |
 | Builder's backbrief after | No | Yes | Yes |
 
-In the smallest case, size S with nothing to learn, no screen and no real choice, you read the repo and answer the One Question before you reply, and stations 1, 3 and 5 fold into one text; station 4 is one line saying no design choice exists, and why. The user answers that text in one turn. One answer may carry both the confirmation and the go only when it names the statement; otherwise the record cannot credit the confirmation to the user. Ask for the confirmation on a turn of its own only before work that depends on it: a spike, or options on the how.
+In the smallest case, size S with nothing to learn, no screen and no real choice, you read the repo and answer the One Question before you reply, and stations 1, 3 and 5 fold into one text; station 4 is one line saying no design choice exists, and why. The one text holds the outcome and criteria stated back, "nothing to learn" and "no choice to make" with why, station 2's list, the statement of what will be built, the obligations by id, the permissions asked and the size. The user answers it in one turn: the reservation question, the permissions, that the statement is what they mean, and go or what to change; that answer accepts station 2's list. This holds only when no value station 0 needs is missing, no data access is needed, and the user says go without changing anything; otherwise each station takes the turns it needs.
 
 ## Station 0. Read the repo
 
 - **You** read `AGENTS.md` and every file it names, and the Contract of each component the feature may touch, and take the six values. The merge rule is a grant whose text you can read, or explicit permission per change; it is read here only to show any grant at station 1.
-- **The user:** nothing. A missing checks command, Contract location, test location or attribution rule is put to them at station 1, with what to add.
+- **The user:** nothing. A missing checks command, contract location, test directory or attribution rule is put to them at station 1, with what to add.
 - **A missing Contract convention or test location** goes to station 1 with a proposed shape: the file shape in `references/contract-file.md` and the paragraph in `references/agents-paragraph.md`, agreed before any file is created. Read them only then.
 - **A missing checks command** is a chore, agreed with the user in one line and done on a branch of its own before the go-ahead. It reaches the main line as its own presented change, and the feature's branch is brought onto it, so builders have the command under them. Without a checks command there is no go-ahead: builders would have no "done". Separate test and lint commands are not one.
 - **Produced:** the six station 0 lines in the trace.
@@ -52,22 +54,22 @@ In the smallest case, size S with nothing to learn, no screen and no real choice
 - **The user** says what they want and why, in any form, then answers one message.
 - **You** reply once, with:
   - their words, and the outcome and criteria stated back;
-  - the question: "which decisions do you reserve, and do you want to see the obligations before the build?" They may also ask you to explain how the core works until they can say it back;
+  - the question: "which decisions do you reserve, and do you want to see the obligations before the build?" On a yes, they read each agreed obligation before the build. They may also ask you to explain how the core of the feature works, the mechanism it rests on, until they can say it back;
   - stated, not asked: the design of how is worked through with them step by step, and they may say that a kind of choice is yours, which is recorded in their words;
   - the permissions, each on its own: local edits and commits, a branch or worktree, push, opening a pull request, delegation with its budget, merge. Push does not imply a pull request. Data access is asked only where data matters. A missing permission parks the action it covers, not the independent work. Show any grant station 0 found; it stands for this work only once the user confirms it here;
   - the base revision, and a provisional size and blast radius, by the module's axes: "Blast radius is small or large: large when the change touches a migration that destroys data, authentication or permissions, deploy configuration or secrets; otherwise judge it from what the change can break and what reacts once it ships (scheduled jobs, notifications, reports, downstream consumers). Size is S, M or L: S, a few lines or files with their tests, an agent's minutes; M, several files and new tests, an agent's hours; L, many files or screens, a day or more." A merge that deploys does not by itself make the radius large;
   - each missing value from station 0, with its proposed shape; no attribution is added until the user answers;
-  - what stays open until the go-ahead: the scope's edges and the period.
+  - what stays open until the go-ahead: the scope's edges and the period (the period or milestone the agreement covers).
 - **Produced:** once the user answers, the design record, opened on its branch. Its head is the user's words and this agreement, dated, and it names the skill text the session ran: `imp-feature` and the git blob hash of the loaded `SKILL.md` (`git hash-object` on that file), which is the same wherever the text is installed.
 - **Over when** the user confirms. A story that cannot be stated is not ready, and the work does not start: say so and stop.
 - **You must not** put an outcome in the user's mouth, widen the story, present a solution as settled, or write to the repo before the permission exists.
 
 ## Station 2. The One Question
 
-- **You** list what you do not know and answer it from evidence against the base revision: the code and, where data matters, authorized records, read only. Record what was learned (file and revision), what is still unknown, the assumptions left, the fences the feature touches with why each stands, and the established obligations and decisions the feature would change.
-- **The user** adds unknowns if they have any, and strikes or adds to the assumptions they would want to rule on. Those join their reserved decisions.
+- **You** list what you do not know and answer it from evidence against the base revision: the code and, where data matters, authorized records, read only. Record what was learned (file and revision), what is still unknown, the assumptions left, the fences the feature touches with why each stands, and the established obligations and decisions the feature would change. Put the list to the user.
+- **The user** adds unknowns if they have any, and strikes or adds to the assumptions they would want to rule on; those join their reserved decisions. They accept the assumptions left, or strike them.
 - **Produced:** that list in the record.
-- **Over when** each listed unknown shows an answer with its evidence, a spike question, or an accepted assumption. "Nothing to learn", with why, is an answer.
+- **Over when** each listed unknown shows an answer with its evidence, a spike question, or an assumption the user accepted. "Nothing to learn", with why, is an answer.
 - **You must not** answer from memory, ask the user what the code can answer, touch production without the user's yes, or write an assumption as a finding.
 
 ## Station 3. What is being built
@@ -109,7 +111,7 @@ In the smallest case, size S with nothing to learn, no screen and no real choice
 - **The transcript is kept,** out of the repo, and you say where: beside the work item where there is one; otherwise wherever the harness already keeps it.
 - **The user:** nothing new; their decisions are in the record.
 - **Produced:** the builder's pointer to the record, and the trace's last line.
-- **Over when** the builder has the record's path and the go-ahead's date.
-- **You must not** add a requirement the record does not hold, or build inside the session unless the user says you are pairing.
+- **Over when** the builder has the record's path and the go-ahead's date, and each spike's worktree and branch is deleted, unless the user ruled to keep one (recorded with date and reason).
+- **You must not** add a requirement the record does not hold, or build inside the session unless the user says you are pairing (the user driving you directly).
 
 After the hand-off, the builder works from the record and the repo's own instructions. On M and L the first check is the builder's backbrief, made from the record alone by a builder who was not in the session; a difference that touches a decision of the user's returns to the user.
