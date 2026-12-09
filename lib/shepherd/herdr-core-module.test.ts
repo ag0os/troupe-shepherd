@@ -96,6 +96,12 @@ const fixed: [string, string[]][] = [
 			"with none on your record, give the user its address",
 		],
 	],
+	[
+		"a delegate outside the user's window at a start is offered once, never shown unasked",
+		[
+			"At a start that finds live delegates of this workspace carrying no `herdr.space`, name them to the user once and offer to show them; label only on their yes, and do not offer again.",
+		],
+	],
 ];
 for (const [name, strings] of fixed)
 	test(`core module: ${name}`, () => {
