@@ -96,6 +96,12 @@ const fixed: [string, string[]][] = [
 			"with none on your record, give the user its address",
 		],
 	],
+	[
+		"at a start no handoff brought it to, or a closed takeover, a Shepherd in the window labels then offers inherited delegates outside it",
+		[
+			"At a start no handoff brought you to, or at a takeover once your predecessor is closed, if your own record carries `herdr.space`, run `hc get` on each live delegate under Live sessions that you did not start; label each one carrying none of `herdr.space`, `herdr.tab` and `shepherd.offered` with `shepherd.offered=yes`, then in one message offer to show them, by session name; a yes asks to see them, as below.",
+		],
+	],
 ];
 for (const [name, strings] of fixed)
 	test(`core module: ${name}`, () => {
