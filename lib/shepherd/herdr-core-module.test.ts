@@ -97,9 +97,9 @@ const fixed: [string, string[]][] = [
 		],
 	],
 	[
-		"at a start no handoff brought or a closed takeover, with its own herdr.space, a Shepherd offers its unoffered delegates outside the window in one message, then marks them offered",
+		"at a start no handoff brought it to, or a closed takeover, a Shepherd in the window labels then offers inherited delegates outside it",
 		[
-			"At a start no handoff brought you to, or at a takeover once your predecessor is closed, if your own record carries `herdr.space`, run `hc get` on each live delegate under Live sessions; in one message, offer to show the user, by name, those carrying none of `herdr.space`, `herdr.tab` and `shepherd.offered`, then label each `shepherd.offered=yes`; a yes asks to see them, as below.",
+			"At a start no handoff brought you to, or at a takeover once your predecessor is closed, if your own record carries `herdr.space`, run `hc get` on each live delegate under Live sessions that you did not start; label each one carrying none of `herdr.space`, `herdr.tab` and `shepherd.offered` with `shepherd.offered=yes`, then in one message offer to show them, by session name; a yes asks to see them, as below.",
 		],
 	],
 ];

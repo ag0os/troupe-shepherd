@@ -310,7 +310,7 @@ test("contextTiers counts the prompt for the caller's terminal host", () => {
 				socket: "/made/up.sock",
 				mismatch: false,
 			},
-			5508,
+			5514,
 		],
 		[{ kind: "tui", pane: "w3:p12", mismatch: false }, 4981],
 	];
