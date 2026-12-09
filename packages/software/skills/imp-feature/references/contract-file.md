@@ -1,4 +1,4 @@
-Part of this skill and installed as written (the Contract convention, section 1); read only when station 0 finds no Contract convention or test location, and proposed to the user at station 1 before any file is created.
+Part of this skill and installed as written (the Contract convention, section 1); read only when station 0 finds no Contract convention or test directory, and proposed to the user at station 1 before any file is created.
 
 # The Contract file: front matter and obligation shape
 
