@@ -97,9 +97,9 @@ const fixed: [string, string[]][] = [
 		],
 	],
 	[
-		"a delegate outside the user's window at a start is offered once, never shown unasked",
+		"at a start or a closed takeover, delegates outside the window and unoffered are named once and marked offered",
 		[
-			"At a start that finds live delegates of this workspace carrying no `herdr.space`, name them to the user once and offer to show them; label only on their yes, and do not offer again.",
+			"At a start, or at a takeover once your predecessor is closed, run `hc get` on each live delegate under Live sessions; name to the user, in one message, those carrying none of `herdr.space`, `herdr.tab` and `shepherd.offered`, label each `shepherd.offered=yes`, and offer to show them: their yes is a request to see them, as below.",
 		],
 	],
 ];
