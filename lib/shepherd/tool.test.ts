@@ -154,7 +154,7 @@ describe("runTool usage and validation", () => {
 });
 
 describe("runTool guide", () => {
-	test("lists all six guides with their purpose lines", async () => {
+	test("lists all seven guides with their purpose lines", async () => {
 		const { env } = fixture();
 		expect(await runTool(["guide"], {}, env)).toEqual({
 			text: [
@@ -163,6 +163,7 @@ describe("runTool guide", () => {
 				"handoff: the handoff steps, what mid-flight means and what the user is told",
 				"herdr-core-handoff: the handoff's verify, release and close on herdr-core",
 				"memory: the memory file format and what each type holds",
+				"records: the shape of CURRENT, keeping it, and opening, advancing and closing an item; read before you rewrite CURRENT whole, or open, advance or close an item",
 				"tools: generic traps in Claude Code delegates, the Codex CLI and the shell",
 				"",
 			].join("\n"),
@@ -177,6 +178,7 @@ describe("runTool guide", () => {
 		"handoff",
 		"herdr-core-handoff",
 		"memory",
+		"records",
 		"tools",
 	]) {
 		test(`prints ${name} byte for byte`, async () => {
@@ -198,7 +200,7 @@ describe("runTool guide", () => {
 	test("rejects unknown names and extra positionals", async () => {
 		const { env } = fixture();
 		expect(await runTool(["guide", "missing"], {}, env)).toEqual({
-			text: 'shepherd: no guide named "missing"; guides: charter, decisions, handoff, herdr-core-handoff, memory, tools\n',
+			text: 'shepherd: no guide named "missing"; guides: charter, decisions, handoff, herdr-core-handoff, memory, records, tools\n',
 			code: 2,
 			stream: "stderr",
 		});

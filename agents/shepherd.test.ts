@@ -834,6 +834,7 @@ describe("tool surface", () => {
 						"handoff: the handoff steps, what mid-flight means and what the user is told",
 						"herdr-core-handoff: the handoff's verify, release and close on herdr-core",
 						"memory: the memory file format and what each type holds",
+						"records: the shape of CURRENT, keeping it, and opening, advancing and closing an item; read before you rewrite CURRENT whole, or open, advance or close an item",
 						"tools: generic traps in Claude Code delegates, the Codex CLI and the shell",
 						"",
 					].join("\n"),

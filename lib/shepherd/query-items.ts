@@ -203,7 +203,7 @@ export function currentItems(text: string): CurrentItems {
 				result.problems.push({
 					code: "entry-off-shape",
 					line: n,
-					message: `entry starts with ${bold[1]}; core's shape is "- **WORD** text"; query items skips it`,
+					message: `entry starts with ${bold[1]}; the records guide's shape is "- **WORD** text"; query items skips it`,
 				});
 			continue;
 		}

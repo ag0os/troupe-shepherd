@@ -152,7 +152,7 @@ describe("statusItems", () => {
 			expect(
 				findings.find(({ code }) => code === "status-entry-off-shape")?.message,
 			).toBe(
-				'entry starts with **ASK: consulting**; core\'s shape is "- **WORD** text"; query items skips it',
+				'entry starts with **ASK: consulting**; the records guide\'s shape is "- **WORD** text"; query items skips it',
 			);
 		} finally {
 			fixture.cleanup();

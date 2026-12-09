@@ -1,6 +1,6 @@
 # Shepherd
 
-Shepherd is an executive assistant and manager for day to day work, built as an agent package on [Troupe](https://github.com/ag0os/troupe). It runs in any directory, manages terminal sessions and other coding agents, and keeps its state in the launch directory. What it does and how to use it: [docs/SHEPHERD.md](docs/SHEPHERD.md).
+Shepherd coordinates the work of one workspace: it briefs and checks other coding agents, digests what they produce, keeps the record, and brings the user what they must know or decide. It is built as an agent package on [Troupe](https://github.com/ag0os/troupe), runs in any directory, manages terminal sessions, and keeps its state in the launch directory. What it does and how to use it: [docs/SHEPHERD.md](docs/SHEPHERD.md).
 
 ## Install
 
