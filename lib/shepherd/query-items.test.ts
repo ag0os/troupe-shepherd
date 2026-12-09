@@ -59,13 +59,13 @@ describe("currentItems", () => {
 				code: "entry-off-shape",
 				line: 8,
 				message:
-					'entry starts with **ASK: consulting**; core\'s shape is "- **WORD** text"; query items skips it',
+					'entry starts with **ASK: consulting**; the records guide\'s shape is "- **WORD** text"; query items skips it',
 			},
 			{
 				code: "entry-off-shape",
 				line: 9,
 				message:
-					'entry starts with **WAITING forge**; core\'s shape is "- **WORD** text"; query items skips it',
+					'entry starts with **WAITING forge**; the records guide\'s shape is "- **WORD** text"; query items skips it',
 			},
 		]);
 	});
