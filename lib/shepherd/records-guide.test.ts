@@ -49,6 +49,7 @@ test("the records guide's opening and prose sections are whole", () => {
 			?.split("\n\n## Keeping CURRENT\n")[0] ?? "";
 	expect(shape.startsWith("```\n")).toBe(true);
 	expect(shape.endsWith("\n```")).toBe(true);
+	expect(shape.split("```").length).toBe(3);
 	expect(
 		text
 			.split("\n## Keeping CURRENT\n\n")[1]
@@ -57,6 +58,7 @@ test("the records guide's opening and prose sections are whole", () => {
 	).toBe(1);
 	const items = text.split("\n## Items\n\n")[1]?.split("\n\n") ?? [];
 	expect(items.length).toBe(3);
+	expect(items.map((part) => part.split("\n").length)).toEqual([1, 1, 2]);
 	expect(items.at(-1)).toBe(
 		"Bring an older entry or item into line with this guide when you next touch it; do not sweep.\n",
 	);
