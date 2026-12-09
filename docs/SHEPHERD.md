@@ -346,7 +346,7 @@ Printed edits cover installation, PATH, JSON settings, logins and Herdr hooks. H
 
 ### Guides and exit codes
 
-`tool guide` lists six shipped guides, then the guides of the packages this workspace selects as `<package> <guide>: <description>`. `tool guide <name>` prints a shipped guide to stdout; `tool guide <package>` lists one package's guides and `tool guide <package> <guide>` prints one:
+`tool guide` lists seven shipped guides, then the guides of the packages this workspace selects as `<package> <guide>: <description>`. `tool guide <name>` prints a shipped guide to stdout; `tool guide <package>` lists one package's guides and `tool guide <package> <guide>` prints one:
 
 | Name | Purpose |
 |------|---------|
@@ -355,6 +355,7 @@ Printed edits cover installation, PATH, JSON settings, logins and Herdr hooks. H
 | `handoff` | The handoff steps, what mid-flight means and what the user is told |
 | `herdr-core-handoff` | The handoff's verify, release and close on herdr-core |
 | `memory` | The memory file format and what each type holds |
+| `records` | The shape of CURRENT, keeping it, and opening, advancing and closing an item; read before you rewrite CURRENT whole, or open, advance or close an item |
 | `tools` | Generic traps in Claude Code delegates, the Codex CLI and the shell |
 
 Guide accepts no command flags. Init accepts only `--master` and `--json`; doctor accepts only `--json`. These three commands run without an existing workspace and use the launch directory, selected with `--cwd` if needed. `--model` applies only to launches and is refused with exit 2.

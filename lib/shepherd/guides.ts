@@ -13,6 +13,9 @@ import herdrCoreHandoff from "../../system-prompts/shepherd/guides/herdr-core-ha
 import memory from "../../system-prompts/shepherd/guides/memory.md" with {
 	type: "text",
 };
+import records from "../../system-prompts/shepherd/guides/records.md" with {
+	type: "text",
+};
 import tools from "../../system-prompts/shepherd/guides/tools.md" with {
 	type: "text",
 };
@@ -81,6 +84,12 @@ export const GUIDES = [
 		name: "memory",
 		purpose: "the memory file format and what each type holds",
 		text: memory,
+	},
+	{
+		name: "records",
+		purpose:
+			"the shape of CURRENT, keeping it, and opening, advancing and closing an item; read before you rewrite CURRENT whole, or open, advance or close an item",
+		text: records,
 	},
 	{
 		name: "tools",
