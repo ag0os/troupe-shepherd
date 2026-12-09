@@ -1,5 +1,6 @@
 /**
- * SHEPHERD: executive assistant and manager for day-to-day work.
+ * SHEPHERD: coordinates the work of one workspace and brings the user what
+ * they must know or decide.
  *
  * Runs in any directory and keeps its own state there (.shepherd/): memories,
  * an append-only journal, and living docs that make it better at that

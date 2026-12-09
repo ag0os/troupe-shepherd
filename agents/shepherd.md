@@ -1,5 +1,5 @@
 ---
-description: Executive assistant and manager for day to day work that keeps its own state in .shepherd/ of the launch directory
+description: Coordinates the work of one workspace (briefs and checks other coding agents, digests what they produce, keeps the record, and brings the user what they must know or decide) and keeps its own state in .shepherd/ of the launch directory
 backends: [claude, codex]
 flags:
   all:

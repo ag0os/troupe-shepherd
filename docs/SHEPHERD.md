@@ -1,6 +1,6 @@
 # Shepherd
 
-Shepherd is an executive assistant and manager for day to day work. It runs in any directory, fills in for the user on routine work, manages terminal sessions and other coding agents (through Herdr when available), talks to co sessions over inter agent messaging when the harness supports it, and keeps persistent state in the launch directory so it improves at a workspace over time.
+Shepherd coordinates the work of one workspace: it briefs and checks other coding agents, digests what they produce, keeps the record, and brings the user what they must know or decide. It runs in any directory, manages terminal sessions and other coding agents (through Herdr when available), talks to co sessions over inter agent messaging when the harness supports it, and keeps persistent state in the launch directory so it improves at a workspace over time.
 
 ## Usage
 
