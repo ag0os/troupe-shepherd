@@ -156,6 +156,14 @@ test("no checkpoint prints fallback section dates and RECONCILE", () => {
 	expect(text).toContain("RECONCILE");
 	expect(text).toContain("last two sections (2026-10-04, 2026-10-05)");
 });
+// `## Next` closes the view with one step; the rest is the base prompt's to say.
+test("start ends with one next step", () => {
+	const f = fixture();
+	const text = renderStart(f.collect(), []);
+	expect(text.split("\n\n## Next\n")[1]).toBe(
+		"Run `shepherd tool checkpoint` after you reconcile and at handoff.",
+	);
+});
 test("certified unchanged workspace prints CLEAN", () => {
 	const f = fixture();
 	f.certify();

@@ -79,7 +79,7 @@ export function renderStart(data: StartData, findings: Finding[]): string {
 		`## MEMORY.md\n${data.memoryIndex}`,
 		`## docs/INDEX.md\n${data.docsIndex}`,
 		`## Check\n${checkText(checkFindings(data, findings))}`,
-		"## Next\nRun `shepherd tool checkpoint` after you reconcile and at handoff.\nAppend to the journal with `shepherd tool journal`.\nCURRENT is the live briefing; STATUS is the work item's state; pending holds unresolved warnings.",
+		"## Next\nRun `shepherd tool checkpoint` after you reconcile and at handoff.",
 	].join("\n\n");
 }
 
