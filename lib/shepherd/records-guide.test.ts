@@ -36,3 +36,28 @@ test("the records guide has exactly its sections, in order", () => {
 		outsideFences.split("\n").filter((line) => line.startsWith("## ")),
 	).toEqual(["## The shape of CURRENT", "## Keeping CURRENT", "## Items"]);
 });
+
+// The records guide's opening and its prose sections are pinned whole, so no edit slips through.
+test("the records guide's opening and prose sections are whole", () => {
+	const text = source();
+	expect(text.split("\n## The shape of CURRENT\n")[0]).toBe(
+		"# Guide: the records\n\nRead before you rewrite `CURRENT.md` whole, or open, advance or close an item.\n",
+	);
+	const shape =
+		text
+			.split("\n## The shape of CURRENT\n\n")[1]
+			?.split("\n\n## Keeping CURRENT\n")[0] ?? "";
+	expect(shape.startsWith("```\n")).toBe(true);
+	expect(shape.endsWith("\n```")).toBe(true);
+	expect(
+		text
+			.split("\n## Keeping CURRENT\n\n")[1]
+			?.split("\n\n## Items\n\n")[0]
+			?.split("\n").length,
+	).toBe(1);
+	const items = text.split("\n## Items\n\n")[1]?.split("\n\n") ?? [];
+	expect(items.length).toBe(3);
+	expect(items.at(-1)).toBe(
+		"Bring an older entry or item into line with this guide when you next touch it; do not sweep.\n",
+	);
+});

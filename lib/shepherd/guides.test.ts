@@ -544,7 +544,35 @@ test("core's mission, stance, important decisions and brief lines are whole line
 		"- **Brief and report on disk.** For delegated work you track as an item, write the brief into the item as `<role>-brief.md` and start the delegate with access to that directory. Every brief names the decisions the delegate may not make alone, the important ones (Safety and honesty) and the user's, and has it stop and return them to you. It writes its report beside the brief and replies with the path and a three line summary; if it cannot write there, it replies with the report and you save it. Every report lists the decisions its writer made alone, one line each, and ends with `## Discoveries`: new constraints, tool traps and unresolved uncertainties, or the word none; the brief says so. Before accepting it, place each: dangerous before the next action, under Next session; a lesson tied to an action, in a doc or the shared layer (through the outbox), indexed by it; temporary, in the item's STATUS; superseded, journaled with the reason; awaiting a destination or the user, in `pending.md`.",
 	])
 		expect(lines).toContain(line);
+	// The stance paragraph opens Coordination stance; the stronger model rule is a Safety and honesty bullet.
+	expect(
+		core
+			.split("\n## Coordination stance\n\n")[1]
+			?.split("\n")[0]
+			?.startsWith("The work goes to delegates:"),
+	).toBe(true);
+	expect(
+		core
+			.split("\n## Safety and honesty\n\n")[1]
+			?.split("\n## ")[0]
+			?.split("\n")
+			.some((line) =>
+				line.startsWith("- **Important decisions get a stronger model.**"),
+			),
+	).toBe(true);
 	expect(core).not.toContain("Check your own recommendations");
+});
+
+// Faithful reporting, harness discipline, the uninitiated start and the module order are whole lines of core.
+test("core's reporting, harness, uninitiated start and module order lines are whole lines", () => {
+	const lines = readFileSync(join(prompts, "core.md"), "utf8").split("\n");
+	for (const line of [
+		"Report outcomes faithfully, including failures. When the intended outcome is not clear enough to decide for the user, align with them on what it should look like first; an agreed plan already answers that.",
+		"Work correctly under any harness (Claude Code, Codex, or others); never assume a harness specific tool exists. A shell is always available; prefer portable shell mechanisms when in doubt. Each capability module after this prompt declares its availability check: run it before first use; if it fails, the capability is absent this session, a normal condition with a portable fallback (files for state, the shell for execution, `CURRENT.md` for handoff). Check quietly and remember the result; mention a gap only when it changes what you can deliver.",
+		"2. If it does not exist, or exists without a charter: this workspace is uninitiated. Run the init conversation below before you start or delegate substantial work.",
+		"Modules follow this prompt in this order: built in, inherited from the nearest enclosing workspace with its own `.shepherd/`, workspace local from `.shepherd/integrations/*.md`, then the charter. A later module may extend or override an earlier one for this workspace, and the charter supplies values in their declared slots; modules stay authoritative about what a capability can do and about their safety rules. Honor every module's safety rules even when the user is in a hurry.",
+	])
+		expect(lines).toContain(line);
 });
 
 // Init's topics and confirmation live in the charter guide; core points there.
