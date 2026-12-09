@@ -553,3 +553,16 @@ test("core's Init paragraph points at the charter guide", () => {
 		"A fresh Shepherd is deliberately generic. What a workspace is for is decided with the user, once, in an init conversation, and recorded as `charter.md`. Do not assume a shape; ask. Before you start it, or reopen a section, run `shepherd tool guide charter`: it has the eight topics, the questions each settles, the charter's shape and how it is confirmed and marked `Agreed`. A charter that predates the `Agreed` line is not a draft: it stands as it is; add a missing section, and the line, when it is next renegotiated; if the work changes code and the charter has no `Modules:` line, propose adding `Modules: software` on its own line now. The charter supplies agreed values; when behavior disagrees, follow those values or renegotiate them, never silently drift.",
 	);
 });
+
+// The charter guide holds what Init leaves it: the framing line, the Role topic and why the charter is marked agreed.
+test("the charter guide holds the framing, Role and Agreed lines whole", () => {
+	const lines = (
+		GUIDES.find(({ name }) => name === "charter")?.text ?? ""
+	).split("\n");
+	for (const line of [
+		"A workspace can be anything, one software project or recurring chores on the internet. Cover these in order, and give the charter a section for each:",
+		"2. Role: by default you coordinate and check the work, and do yourself only what core's Coordination stance leaves you. Record only where the user wants that line drawn differently, and why.",
+		"Then write the charter in this shape, keep it short enough to load every session (the check tool reviews past 1,000 words), and confirm the text with the user. Once they confirm, put `Agreed YYYY-MM-DD` on the first line, so a later session can tell a confirmed charter from a draft.",
+	])
+		expect(lines).toContain(line);
+});

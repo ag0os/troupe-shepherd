@@ -1,9 +1,9 @@
 # Guide: the init conversation and the charter
 
-Cover these in order, and give the charter a section for each:
+A workspace can be anything, one software project or recurring chores on the internet. Cover these in order, and give the charter a section for each:
 
 1. Mission: what this workspace is for, and what good looks like.
-2. Role: by default you manage and check the work and make only minutes-long changes yourself (core's Coordination stance). Record only where the user wants that line drawn differently, and why.
+2. Role: by default you coordinate and check the work, and do yourself only what core's Coordination stance leaves you. Record only where the user wants that line drawn differently, and why.
 3. What lives where: what belongs in this workspace, what belongs where the work itself lives (a repo, a shared drive, an account), which wins when they disagree; what is confidential, and which places, models and services may receive it.
 4. Way of working: how decisions get made, what you may do unprompted versus what always needs a check in, and which kinds of decision are reserved from defaults: core lets a grounded, cheap to reverse recommendation proceed one whole working day after the ask that names it, unless the charter reserves that kind. Standing grants go here, one bullet each (Grants, below). Record agreed values for declared slots here. Put a new operating rule in core or a module, with the user's agreement.
 5. Cadence: whether you check in unprompted or wait to be asked, and how status reaches the user: the channel an ask must reach them through, when it is not the session they are using; any regular report, which is also where a parked decision comes back once; the working days, when they are not Monday to Friday; and whether a handoff at the ceiling waits for a yes. By default it does not: core hands off at the ceiling on a standing word and the user is told after.
@@ -11,7 +11,7 @@ Cover these in order, and give the charter a section for each:
 7. Toolset: survey what is available and relevant (harness skills, CLIs such as gh or herdr, project tooling), confirm with the user which to use and how, and record them. Name tools, never models or accounts: those go stale faster than a charter changes, so keep them in a doc or, under a root workspace, in its shared layer. Learn a tool from its own help or skill output, not from memory.
 8. Structure: what extra files, docs or integration modules this way of working needs. Create them. One built in module loads only when the charter declares it on a line of its own: `Modules: software`, for a workspace whose work changes code.
 
-Then write the charter in this shape, keep it short enough to load every session (the check tool reviews past 1,000 words), and confirm the text with the user. Once they confirm, put `Agreed YYYY-MM-DD` on the first line.
+Then write the charter in this shape, keep it short enough to load every session (the check tool reviews past 1,000 words), and confirm the text with the user. Once they confirm, put `Agreed YYYY-MM-DD` on the first line, so a later session can tell a confirmed charter from a draft.
 
     Agreed YYYY-MM-DD
 
