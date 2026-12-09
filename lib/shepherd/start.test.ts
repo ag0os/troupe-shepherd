@@ -767,8 +767,8 @@ test("tool start on the TUI counts the Terminal host line toward the opening mar
 	const { tree, workspace, env, config } = fixture();
 	const tui: Host = { kind: "tui", pane: "w3:p12", mismatch: false };
 	const today = new Date(2026, 9, 5);
-	// Without its seven word host line this TUI opening is 4994, under the mark.
-	const opens = 5001;
+	// Without its seven word host line this TUI opening is 5013, under the mark.
+	const opens = 5020;
 	const marked = { ...config, marks: { ...config.marks, opening: opens - 3 } };
 	const findings = (host?: Host) =>
 		(
@@ -779,7 +779,7 @@ test("tool start on the TUI counts the Terminal host line toward the opening mar
 		).filter(({ code }) => code === "opening-over-mark");
 	expect(findings(tui).map(({ message }) => message)).toEqual([
 		expect.stringContaining(
-			`a session opens with ${opens} words (prompt 4961, session-start files 40)`,
+			`a session opens with ${opens} words (prompt 4980, session-start files 40)`,
 		),
 	]);
 	// Without a host the launcher would compose no Herdr module: far under.

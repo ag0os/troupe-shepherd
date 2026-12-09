@@ -1561,10 +1561,10 @@ test("checkWorkspace on the TUI warns of an opening the host line carries past i
 		)
 			.filter(({ code }) => code === "opening-over-mark")
 			.map(({ message }) => message);
-	const opens = 4984;
+	const opens = 5003;
 	expect(opening(tui, opens - 3)).toEqual([
 		expect.stringContaining(
-			`a session opens with ${opens} words (prompt 4962, session-start files 22)`,
+			`a session opens with ${opens} words (prompt 4981, session-start files 22)`,
 		),
 	]);
 	expect(opening(undefined, opens - 3)).toEqual([]);
