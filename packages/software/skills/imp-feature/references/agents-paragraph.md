@@ -1,4 +1,4 @@
-Generated from Troupe's source at install time (the Contract convention, section 3); read only when step 0 finds no Contract convention, and proposed to the user at step 1, never applied on your own.
+Part of this skill and installed as written (the Contract convention, section 3); read only when station 0 finds no Contract convention, and proposed to the user at station 1, never applied on your own.
 
 # The AGENTS.md paragraph a repo on the method adopts
 
