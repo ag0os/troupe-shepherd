@@ -73,7 +73,7 @@ One module loads into every Shepherd and checks its own availability at run time
 
 A fresh workspace is deliberately generic. On first launch Shepherd runs an init conversation with the user to agree the mission, Shepherd's role, what lives where and what is confidential, the way of working, the cadence, what done means, the toolset (for example gh and project tooling), and any structure the workspace needs, then records the agreement as `.shepherd/charter.md`. The charter loads into every session and supplies agreed values; renegotiate those values rather than drift from them. A workspace can be any shape: one project, several, a coordinator of coordinators, internet chores.
 
-The charter has one section per init topic: Mission, Role, What lives where, Way of working, Cadence, Done, Toolset and Structure. Core names the topics; the questions each one settles and the charter's skeleton are in the `charter` guide, which Shepherd reads with `shepherd tool guide charter` before it starts the conversation. The charter opens with `Agreed YYYY-MM-DD` once the user confirms it. The Toolset names tools, never models or accounts, and standing values agreed later go into the charter and rules into core or a module, never into `CURRENT.md`. A charter agreed before this skeleton stands as it is.
+The charter has one section per init topic: Mission, Role, What lives where, Way of working, Cadence, Done, Toolset and Structure. The topics, the questions each one settles and the charter's skeleton are in the `charter` guide, which Shepherd reads with `shepherd tool guide charter` before it starts the conversation. The charter opens with `Agreed YYYY-MM-DD` once the user confirms it. The Toolset names tools, never models or accounts, and standing values agreed later go into the charter and rules into core or a module, never into `CURRENT.md`. A charter agreed before this skeleton stands as it is.
 
 ## Self evolution
 
@@ -177,7 +177,7 @@ Context is tiered (see core, "Context tiers"): the prompt and what `shepherd too
 
 ### Tracking standard
 
-Core fixes the shape of the tracking files (see core, "Work tracking"), so every workspace keeps them the same way and tools can read them:
+Core and the `records` guide fix the shape of the tracking files (see core, "Work tracking", and `shepherd tool guide records`), so every workspace keeps them the same way and tools can read them:
 
 - `CURRENT.md` is the index and the handoff, rewritten whole at handoff: an `Updated: YYYY-MM-DD HH:MM` line with the session name, then `## Next session`, `## Promises` (one bullet per promise, written only when there is one), `## Items` (one entry each, led by a status word in bold: NEXT, SCHEDULED, WAITING, ASK or CANDIDATE; the line `No NEXT is set.` when there is none) and `## Live sessions` (name, harness, model, the item served).
 - An open decision is one ASK entry, with the whole question and its options, never only under Next session, in a STATUS or as a WAITING on the user. It carries `since:` (first ask), `asked:` (the day of each message that raised it, with the same day twice counting twice), `stops:` (what it holds), `default:` (a date and what happens then, or `none:` and why) and, after two unanswered asks without a dated default, `parked:` (the day asking stopped). Core's Open decisions and promises rules set the limits on defaults and parking; `shepherd tool guide decisions` supplies the steps and examples.
