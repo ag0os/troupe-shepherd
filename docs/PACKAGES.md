@@ -414,8 +414,8 @@ failed, a changed excluded path or a changed system test; a failed check takes e
 The builder runbook, for a Shepherd starting a Claude Code builder with these hooks, is in `shepherd tool guide software hooks`.
 
 The fourth, `install-skills`, is a write tool: it installs the skills the package carries in `skills/<skill>/` (today
-`imp-feature`, the feature shape as a skill) for Claude Code and Codex. This repository's copy is the source; an
-installed copy is never edited in place.
+`imp-feature`, the feature shape's design phase as a skill) for Claude Code and Codex. This repository's copy is the
+source; an installed copy is never edited in place.
 
 ```
 shepherd tool software install-skills [--repo <dir>] [--json]
