@@ -10,7 +10,7 @@ import {
 	runningSessions,
 } from "./sessions";
 import { liveReports } from "./status";
-import { fakeToolEnv, makeTree } from "./test-support";
+import { agyTerminal, fakeToolEnv, makeTree } from "./test-support";
 import { discoverTree } from "./tree";
 
 const cleanups: Array<() => void> = [];
@@ -652,6 +652,29 @@ describe("liveReports on herdr-core", () => {
 				expect(running.sessions.map(({ name }) => name)).toEqual([name]);
 			}
 		}
+	});
+
+	test("today a live agy terminal is no running session, and its listed name is gone", async () => {
+		const { result, tree } = fixture({
+			"root/.shepherd/CURRENT.md":
+				"## Live sessions\n- root-agy-1: Antigravity, Gemini Hydrogen",
+			"home/.claude/sessions/.keep": "",
+		});
+		const home = join(result.root, "home");
+		const running = await onCore(home, [
+			agyTerminal("t9", { labels: { "shepherd.session": "root-agy-1" } }),
+		]);
+		const report = liveReports(
+			tree.workspaces,
+			tree,
+			running,
+			home,
+			new Map(),
+		).byWorkspace.get(tree.root.name);
+
+		expect(running.sessions).toEqual([]);
+		expect(report?.gone.map(({ name }) => name)).toEqual(["root-agy-1"]);
+		expect(report?.drift.map(({ code }) => code)).toEqual(["session-gone"]);
 	});
 
 	test("ORPHANED's blind spot: a delegate launched in the workspace folder counts as a Shepherd present", async () => {
