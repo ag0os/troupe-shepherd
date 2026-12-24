@@ -680,8 +680,9 @@ describe("liveReports on herdr-core", () => {
 		labels: { "shepherd.session": session },
 	});
 
-	// AG6: what core shows live under a listed name is running, whatever
-	// harness the line names, by label or by the conversation's title.
+	// AG6: a listed name with a live agy terminal, by label or by title, is
+	// live on an agy line, and on one that names no harness while the Claude
+	// registry can be read.
 	test("a listed name with a live agy terminal is live, also when its line names no harness", async () => {
 		expect(
 			await agyReport(

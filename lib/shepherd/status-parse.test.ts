@@ -349,7 +349,7 @@ describe("listedSessions", () => {
 	});
 
 	// AG3: the first harness word of a line decides whether it is an agy line;
-	// a name or a path that holds "agy" is no harness word.
+	// a longer hyphenated name or a path that holds "agy" is no harness word.
 	test("marks a bullet whose first harness word is agy or Antigravity", () => {
 		for (const [line, expected] of [
 			["w-1: agy, Gemini Hydrogen low, Shepherd", "antigravity"],

@@ -245,8 +245,8 @@ describe("sessionView", () => {
 		]);
 	});
 
-	// AG8: a Claude line that says agy and never Claude reads as an agy line;
-	// what a source shows running stays live all the same.
+	// AG8: a session marked antigravity whose name any source shows running is
+	// live, though Antigravity itself is not read.
 	test("a running name on an agy line is live though Antigravity is not read", () => {
 		const result = view({
 			listed: [listed("forge-1", { antigravity: true })],
