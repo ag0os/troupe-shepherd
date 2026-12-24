@@ -5,12 +5,13 @@ import type { Config } from "./config";
 import { type CoreReply, coreRequest } from "./core-socket";
 import { detectHost, type EnvHost, type Host, hostFromEnv } from "./host";
 import { ITEM_LABEL, SESSION_LABEL, WORKSPACE_LABEL } from "./labels";
+import { isSessionName } from "./status-parse";
 
 export type Running = {
 	name: string;
 	cwd: string;
 	status: string;
-	harness: "claude" | "codex";
+	harness: "claude" | "codex" | "antigravity";
 	/** Claude Code made the name up; nobody gave it. */
 	derived?: true;
 };
@@ -65,6 +66,11 @@ export type CoreTerminal = {
 	/** From the status record's `app` only, never from a label. */
 	harness: Running["harness"] | null;
 	session: string | null;
+	/**
+	 * The title of an unlabelled Antigravity terminal's conversation, only when
+	 * it is shaped as a session name: agy makes others up from the first message.
+	 */
+	title?: string;
 	item: string | null;
 	workspace: string | null;
 	/** The Claude registry entry whose pid is the record's `pid` or `foreground.pid`. */
@@ -82,9 +88,9 @@ export type CoreTerminal = {
 };
 
 /**
- * Core's inventory: every live terminal whose status `app` is `claude-code`
- * or `codex`, and every terminal, live or finished, labelled with a session.
- * `others` counts the terminals core holds beyond it.
+ * Core's inventory: every live terminal whose status `app` is `claude-code`,
+ * `codex` or `antigravity`, and every terminal, live or finished, labelled
+ * with a session. `others` counts the terminals core holds beyond it.
  */
 export type CoreResult =
 	| {
@@ -538,6 +544,7 @@ function harnessOf(record: Record<string, unknown>): Running["harness"] | null {
 	if (!isObject(status)) return null;
 	if (status.app === "claude-code") return "claude";
 	if (status.app === "codex") return "codex";
+	if (status.app === "antigravity") return "antigravity";
 	return null;
 }
 
@@ -606,6 +613,10 @@ export async function coreInventory(
 		if (!(live && harness !== null) && session === null) return [];
 		const status = isObject(record.status) ? record.status : null;
 		const foreground = isObject(record.foreground) ? record.foreground : null;
+		const title =
+			harness === "antigravity" && session === null
+				? stringOr(status?.title)
+				: null;
 		const parent = stringOr(record.parent);
 		const pids = [record.pid, foreground?.pid].filter(
 			(pid): pid is number => typeof pid === "number",
@@ -619,6 +630,7 @@ export async function coreInventory(
 				holds: holdsOf(record),
 				harness,
 				session,
+				...(title !== null && isSessionName(title) ? { title } : {}),
 				item: label(record, ITEM_LABEL),
 				workspace: label(record, WORKSPACE_LABEL),
 				registryName:
@@ -646,25 +658,34 @@ export async function coreInventory(
 	};
 }
 
+/** The session a terminal is matched by: its label, else its title. */
+export function terminalSession(terminal: CoreTerminal): string | null {
+	return terminal.session ?? terminal.title ?? null;
+}
+
 /**
- * Core's live Codex terminals as running sessions, named by their session
- * label. A label alone never makes one, and no Claude terminal does: the
- * registry already has Claude.
+ * Core's live terminals of one harness as running sessions, named by
+ * `terminalSession`. A label alone never makes one, and no Claude terminal
+ * does: the registry already has Claude.
  */
-export function coreCodex(core: CoreResult): AdapterResult {
+export function coreSessions(
+	core: CoreResult,
+	of: Exclude<Running["harness"], "claude">,
+): AdapterResult {
 	if (!core.available) return { available: false, reason: core.reason };
 	return {
 		available: true,
 		sessions: core.terminals
 			.filter(
 				({ state, holds, harness }) =>
-					state === "live" && holds === "agent" && harness === "codex",
+					state === "live" && holds === "agent" && harness === of,
 			)
 			.map((terminal) => ({
-				name: terminal.session ?? `codex ${terminal.address} (unnamed)`,
+				name:
+					terminalSession(terminal) ?? `${of} ${terminal.address} (unnamed)`,
 				cwd: terminal.cwd ?? "",
 				status: terminal.status ?? "?",
-				harness: "codex",
+				harness: of,
 			})),
 	};
 }
@@ -723,8 +744,8 @@ export function codexThroughCore(host: Host): boolean {
  * Collect running sessions and the availability of every source, for the
  * given host or the one detected. Claude comes from the registry on every
  * host. Codex comes from Herdr on the TUI and from core's inventory on core;
- * after a failed proof it is unavailable with core's reason. Herdr is read
- * only on the TUI.
+ * after a failed proof it is unavailable with core's reason. Antigravity
+ * comes from core's inventory only. Herdr is read only on the TUI.
  */
 export async function runningSessions(
 	toolEnv: ToolEnv,
@@ -740,12 +761,14 @@ export async function runningSessions(
 			? await coreInventory(toolEnv, host, registry)
 			: coreOutside(host);
 	const codex = codexThroughCore(host)
-		? coreCodex(core)
+		? coreSessions(core, "codex")
 		: codexSessions(toolEnv, config, herdr);
+	const antigravity = coreSessions(core, "antigravity");
 	return {
 		sessions: [
 			...(claude.available ? claude.sessions : []),
 			...(codex.available ? codex.sessions : []),
+			...(antigravity.available ? antigravity.sessions : []),
 		],
 		claude,
 		herdr,

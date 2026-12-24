@@ -146,6 +146,16 @@ describe("acceptance 2: a predecessor listed while another Shepherd runs", () =>
 		}
 	});
 
+	// AG5: plain check reads the Claude registry only, which never holds agy.
+	test("check gives no session-gone for a listed agy session", async () => {
+		const f = await fixture(PREDECESSOR);
+		writeFileSync(
+			join(f.workspace.state, "CURRENT.md"),
+			"Updated: 2026-10-15 09:00, fg-1015\n\n## Items\n\n## Live sessions\n- fg-1014: agy, Gemini Hydrogen, Shepherd\n",
+		);
+		expect(identityFindings(f)).toEqual([]);
+	});
+
 	test("tool start shows the warnings under Check", async () => {
 		const f = await fixture(PREDECESSOR);
 		const start = runStart(f.workspace, discoverTree(f.dir), f.env, f.config, {

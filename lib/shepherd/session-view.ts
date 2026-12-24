@@ -1,4 +1,9 @@
-import type { AdapterResult, CoreEvidence, Running } from "./sessions";
+import {
+	type AdapterResult,
+	type CoreEvidence,
+	NOT_CORE,
+	type Running,
+} from "./sessions";
 import type { ListedSession, UncheckedSession } from "./status-parse";
 import { ownsDirectory } from "./tree";
 
@@ -36,8 +41,9 @@ export type SessionViewInput = {
 	/**
 	 * Given where Codex is read through herdr-core. Unavailable, a listed name
 	 * that is not running, not a subagent, and whose own source is available is
-	 * unchecked with core's reason; available, a listed Codex name that is not
-	 * running and has no silent terminal is gone only when it is `ended`.
+	 * unchecked with core's reason; available, a listed Codex or Antigravity
+	 * name that is not running and has no silent terminal is gone only when it
+	 * is `ended`.
 	 */
 	core?: CoreEvidence;
 };
@@ -59,7 +65,7 @@ function silentReason(address: string): string {
 	return `its terminal ${address} reports no status`;
 }
 
-/** Why a listed Codex session that core shows no end of is unchecked. */
+/** Why a listed Codex or Antigravity session that core shows no end of is unchecked. */
 export const NO_CORE_TERMINAL = "no terminal of this core shows it running";
 
 /** Whether an unchecked reason is a silent terminal's. */
@@ -67,9 +73,20 @@ function isSilentReason(reason: string): boolean {
 	return /^its terminal \S+ reports no status$/.test(reason);
 }
 
-/** Whether an unchecked reason names one session's own evidence, not a source's. */
+/**
+ * Whether an unchecked reason prints on the session's own line: it is that
+ * session's evidence, or `NOT_CORE`, which only a listed Antigravity session
+ * gives and the footer does not.
+ */
 export function isOwnReason(reason: string): boolean {
-	return isSilentReason(reason) || reason === NO_CORE_TERMINAL;
+	return (
+		isSilentReason(reason) || reason === NO_CORE_TERMINAL || reason === NOT_CORE
+	);
+}
+
+function harnessOf(session: ListedSession): Running["harness"] {
+	if (session.antigravity) return "antigravity";
+	return session.codex ? "codex" : "claude";
 }
 
 /** Classify one workspace's listed and running sessions and name any drift. */
@@ -82,7 +99,10 @@ export function sessionView(input: SessionViewInput): SessionView {
 	const active = listed.filter(({ retired }) => !retired);
 	const unavailable = (session: ListedSession): string | undefined => {
 		if (session.subagent) return "subagent";
-		const source = sources[session.codex ? "codex" : "claude"];
+		const harness = harnessOf(session);
+		if (harness === "antigravity" && runningNames.has(session.name))
+			return undefined;
+		const source = sources[harness];
 		if (!source) return NOT_READ;
 		if (!source.available) return source.reason ?? NOT_READ;
 		if (runningNames.has(session.name)) return undefined;
@@ -91,7 +111,7 @@ export function sessionView(input: SessionViewInput): SessionView {
 		const core = input.core;
 		if (core === undefined) return undefined;
 		if (!core.available) return core.reason;
-		return session.codex && !core.ended.has(session.name)
+		return harness !== "claude" && !core.ended.has(session.name)
 			? NO_CORE_TERMINAL
 			: undefined;
 	};

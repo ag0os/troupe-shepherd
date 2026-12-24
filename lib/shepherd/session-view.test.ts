@@ -204,6 +204,58 @@ describe("sessionView", () => {
 		]);
 	});
 
+	// AG4: an agy name is gone only on proof of its end, never on absence.
+	test("with core's evidence an agy name not running is gone only when it is ended", () => {
+		const agy = { antigravity: true } as const;
+		const result = view({
+			listed: [
+				listed("forge-agy-1", agy),
+				listed("forge-agy-2", agy),
+				listed("forge-agy-3", agy),
+				listed("forge-agy-4", agy),
+			],
+			running: [{ ...running("forge-agy-3"), harness: "antigravity" }],
+			sources: {
+				claude: { available: true },
+				antigravity: { available: true },
+			},
+			silentTerminals: new Map([["forge-agy-4", "t9"]]),
+			core: { available: true, ended: new Set(["forge-agy-2"]) },
+		});
+		expect(result.ok).toEqual(["forge-agy-3"]);
+		expect(result.gone.map(({ name }) => name)).toEqual(["forge-agy-2"]);
+		expect(result.unchecked.map(({ name, reason }) => [name, reason])).toEqual([
+			["forge-agy-1", "no terminal of this core shows it running"],
+			["forge-agy-4", "its terminal t9 reports no status"],
+		]);
+		expect(result.drift.map(({ code, name }) => [code, name])).toEqual([
+			["session-gone", "forge-agy-2"],
+		]);
+	});
+
+	// AG5: where nothing reads Antigravity, an agy name is unchecked.
+	test("an agy name with no Antigravity source is unchecked, not gone", () => {
+		const result = view({
+			listed: [listed("forge-agy-1", { antigravity: true })],
+		});
+		expect(result.gone).toEqual([]);
+		expect(result.drift).toEqual([]);
+		expect(result.unchecked.map(({ name, reason }) => [name, reason])).toEqual([
+			["forge-agy-1", "source not read here"],
+		]);
+	});
+
+	// AG8: a Claude line that says agy and never Claude reads as an agy line;
+	// what a source shows running stays live all the same.
+	test("a running name on an agy line is live though Antigravity is not read", () => {
+		const result = view({
+			listed: [listed("forge-1", { antigravity: true })],
+			running: [running("forge-1")],
+		});
+		expect(result.ok).toEqual(["forge-1"]);
+		expect(result.unchecked).toEqual([]);
+	});
+
 	test("with core unavailable a Claude name not running takes core's reason", () => {
 		const reason = "terminal.list failed: a record has no address";
 		const result = view({

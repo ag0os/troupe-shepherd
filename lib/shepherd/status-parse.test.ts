@@ -341,6 +341,38 @@ describe("listedSessions", () => {
 		]);
 	});
 
+	// AG3: the first harness word of a line decides whether it is an agy line;
+	// a name or a path that holds "agy" is no harness word.
+	test("marks a bullet whose first harness word is agy or Antigravity", () => {
+		const harness = (line: string) => {
+			const [session] = listedSessions(`## Live sessions\n- ${line}`);
+			if (session?.antigravity) return session.codex ? "both" : "antigravity";
+			return session?.codex ? "codex" : "claude";
+		};
+		for (const [line, expected] of [
+			["w-1: agy, Gemini Hydrogen low, Shepherd", "antigravity"],
+			["w-1: Antigravity, Gemini Hydrogen", "antigravity"],
+			["`w-1` (antigravity)", "antigravity"],
+			["w-1 agy-cli", "antigravity"],
+			["w-1: agy, reviews the Claude module", "antigravity"],
+			["w-1: agy, reviews the Codex module", "antigravity"],
+			["w-1: Claude Code, Opus, the agy slice", "claude"],
+			["w-1: claude-code, the agy slice", "claude"],
+			["w-agy-1: Opus, Shepherd", "claude"],
+			["w-1: Opus, branch refine/agy-sessions", "claude"],
+			["w-1: Codex, the agy slice", "codex"],
+			["w-1: codex-cli, the Antigravity slice", "codex"],
+		])
+			expect([line, harness(line ?? "")]).toEqual([line, expected]);
+		expect(listedSessions("## Live sessions\n- w-1 agy retired")[0]).toEqual({
+			name: "w-1",
+			line: 2,
+			retired: true,
+			subagent: false,
+			codex: false,
+		});
+	});
+
 	test("marks subagent and Codex bullets", () => {
 		expect(
 			listedSessions(`### Live sessions

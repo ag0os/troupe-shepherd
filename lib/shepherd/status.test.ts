@@ -654,16 +654,14 @@ describe("liveReports on herdr-core", () => {
 		}
 	});
 
-	test("today a live agy terminal is no running session, and its listed name is gone", async () => {
+	/** The report of a root workspace that lists `listed`, over core's `terminals`. */
+	async function agyReport(listed: string[], terminals: unknown[]) {
 		const { result, tree } = fixture({
-			"root/.shepherd/CURRENT.md":
-				"## Live sessions\n- root-agy-1: Antigravity, Gemini Hydrogen",
+			"root/.shepherd/CURRENT.md": `## Live sessions\n${listed.map((line) => `- ${line}`).join("\n")}`,
 			"home/.claude/sessions/.keep": "",
 		});
 		const home = join(result.root, "home");
-		const running = await onCore(home, [
-			agyTerminal("t9", { labels: { "shepherd.session": "root-agy-1" } }),
-		]);
+		const running = await onCore(home, terminals);
 		const report = liveReports(
 			tree.workspaces,
 			tree,
@@ -671,10 +669,96 @@ describe("liveReports on herdr-core", () => {
 			home,
 			new Map(),
 		).byWorkspace.get(tree.root.name);
+		return {
+			ok: report?.ok,
+			gone: report?.gone.map(({ name }) => name),
+			unchecked: report?.unchecked.map(({ name, reason }) => [name, reason]),
+			drift: report?.drift.map(({ code, name }) => [code, name]),
+		};
+	}
+	const labelled = (session: string) => ({
+		labels: { "shepherd.session": session },
+	});
 
-		expect(running.sessions).toEqual([]);
-		expect(report?.gone.map(({ name }) => name)).toEqual(["root-agy-1"]);
-		expect(report?.drift.map(({ code }) => code)).toEqual(["session-gone"]);
+	// AG6: what core shows live under a listed name is running, whatever
+	// harness the line names, by label or by the conversation's title.
+	test("a listed name with a live agy terminal is live, also when its line names no harness", async () => {
+		expect(
+			await agyReport(
+				[
+					"root-agy-1: Antigravity, Gemini Hydrogen",
+					"root-agy-2",
+					"root-agy-3: agy",
+				],
+				[
+					agyTerminal("t9", labelled("root-agy-1")),
+					agyTerminal("t1b", labelled("root-agy-2")),
+					agyTerminal("t1c", {
+						status: { app: "antigravity", state: "idle", title: "root-agy-3" },
+					}),
+				],
+			),
+		).toEqual({
+			ok: ["root-agy-1", "root-agy-2", "root-agy-3"],
+			gone: [],
+			unchecked: [],
+			drift: [],
+		});
+	});
+
+	// AG4: core has to show the end of an agy session before it is gone.
+	test("on core a listed agy name is gone only when a terminal labelled with it has finished or holds a shell", async () => {
+		const ended = { state: "finished", foreground: undefined };
+		const quiet = { status: null };
+		expect(
+			await agyReport(
+				[
+					"root-agy-none: agy",
+					"root-agy-quiet: agy",
+					"root-agy-finished: agy",
+					"root-agy-shell: agy",
+					"root-agy-both: agy",
+				],
+				[
+					agyTerminal("t2a", { ...labelled("root-agy-quiet"), ...quiet }),
+					agyTerminal("t2b", { ...labelled("root-agy-finished"), ...ended }),
+					terminal("t2c", labelled("root-agy-shell")),
+					agyTerminal("t2d", { ...labelled("root-agy-both"), ...ended }),
+					agyTerminal("t2e", { ...labelled("root-agy-both"), ...quiet }),
+				],
+			),
+		).toEqual({
+			ok: [],
+			gone: ["root-agy-finished", "root-agy-shell"],
+			unchecked: [
+				["root-agy-none", "no terminal of this core shows it running"],
+				["root-agy-quiet", "its terminal t2a reports no status"],
+				["root-agy-both", "its terminal t2e reports no status"],
+			],
+			drift: [
+				["session-gone", "root-agy-finished"],
+				["session-gone", "root-agy-shell"],
+			],
+		});
+	});
+
+	// AG5: core unread proves no end.
+	test("with core's list unread a listed agy name is unchecked, not gone", async () => {
+		const reason = "terminal.list failed: a record has no address";
+		expect(
+			await agyReport(
+				["root-agy-1: agy"],
+				[
+					agyTerminal("t9", labelled("root-agy-1")),
+					{ ...agyTerminal("t1b"), address: undefined },
+				],
+			),
+		).toEqual({
+			ok: [],
+			gone: [],
+			unchecked: [["root-agy-1", reason]],
+			drift: [],
+		});
 	});
 
 	test("ORPHANED's blind spot: a delegate launched in the workspace folder counts as a Shepherd present", async () => {

@@ -7,6 +7,7 @@ import { sessionPrefixFor } from "./session-name";
 import { type Drift, sessionView } from "./session-view";
 import {
 	coreEvidence,
+	coreSessions,
 	type Running,
 	type RunningSessionsResult,
 	silentTerminals,
@@ -153,7 +154,11 @@ export function liveReports(
 			sessionView({
 				listed: allListed.get(workspace.name) ?? [],
 				running: running.sessions,
-				sources: { claude: running.claude, codex: running.codex },
+				sources: {
+					claude: running.claude,
+					codex: running.codex,
+					antigravity: coreSessions(running.core, "antigravity"),
+				},
 				workspace: {
 					dir: workspace.dir,
 					hasChildren: children,

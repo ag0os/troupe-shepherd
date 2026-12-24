@@ -417,6 +417,29 @@ test("on the TUI a listed Claude name and a listed Codex name that are not runni
 	expect(json.workspaces[0]?.live.unchecked).toEqual([]);
 });
 
+// AG5: only herdr-core shows agy, so elsewhere its line says why it is
+// unchecked; the footer names the sources of Claude and Codex.
+test("off herdr-core a listed agy session is unchecked on a line of its own", () => {
+	const core: CoreResult = {
+		available: false,
+		reason: "not inside herdr-core",
+		terminals: [],
+	};
+	for (const host of [
+		{ kind: "tui", pane: "p_3", mismatch: false },
+		{ kind: "none", reason: null, mismatch: false },
+	] as const) {
+		const { text } = statusOn(host, ["root-agy-1: Antigravity"], {
+			core,
+			codex: available(),
+		});
+		expect(text).toContain("  unchecked root-agy-1 (not inside herdr-core)\n");
+		expect(text).not.toContain("GONE");
+		expect(text).not.toContain("DRIFT");
+		expect(text).not.toContain("subagent, or unavailable session adapter");
+	}
+});
+
 test("on core a Codex name no terminal shows running has a line of its own, and with core unavailable a Claude name joins the shared line", () => {
 	const none = "no terminal of this core shows it running";
 	const read = statusOn(CORE, ["cdx-1 codex", "helper-1 subagent"], {

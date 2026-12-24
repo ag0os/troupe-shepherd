@@ -19,7 +19,12 @@ import {
 	runningSessions,
 	silentTerminals,
 } from "./sessions";
-import { fakeToolEnv, jsonCommandResult, makeTree } from "./test-support";
+import {
+	agyTerminal,
+	fakeToolEnv,
+	jsonCommandResult,
+	makeTree,
+} from "./test-support";
 
 const cleanups: Array<() => void> = [];
 
@@ -607,7 +612,7 @@ describe("herdr-core source", () => {
 		expect(sessions.map(({ name }) => name)).toEqual(["codex t2c (unnamed)"]);
 	});
 
-	test("only claude-code and codex give a harness, never an inherited name", async () => {
+	test("only claude-code, codex and antigravity give a harness, never an inherited name", async () => {
 		const home = fixture({});
 		const app = (name: string) => ({ app: name, state: "working" });
 		const { toolEnv } = coreCase(home, [
@@ -705,6 +710,78 @@ describe("herdr-core source", () => {
 		).toEqual(["claude-twin", "ws-1013"]);
 		expect(result.sessions.slice(2)).toEqual(codex);
 		expect(result.codex).toEqual({ available: true, sessions: codex });
+	});
+
+	// AG1: an agy terminal core shows live is a running session of harness
+	// antigravity in every state, also behind the runner that stays its parent.
+	test("a live agy terminal with a status is Running, named by its label", async () => {
+		const home = fixture({ ".claude/sessions/.keep": "" });
+		const states = ["idle", "working", "blocked", "done", "error"];
+		const { toolEnv } = coreCase(home, [
+			...states.map((state) =>
+				agyTerminal(`t-${state}`, {
+					labels: { "shepherd.session": `agy-${state}` },
+					status: { app: "antigravity", state, title: "Some other title" },
+				}),
+			),
+			agyTerminal("t7a", {
+				labels: { "shepherd.session": "agy-runner" },
+				foreground: { argv: ["shepherd"], name: "shepherd", pid: 41540 },
+			}),
+			agyTerminal("t7b", {
+				state: "finished",
+				labels: { "shepherd.session": "agy-ended" },
+				foreground: undefined,
+			}),
+		]);
+		const { sessions, codex } = await runningSessions(toolEnv, config());
+		expect(sessions).toEqual([
+			...states.map(
+				(state): Running => ({
+					name: `agy-${state}`,
+					cwd: "/work/w",
+					status: state,
+					harness: "antigravity",
+				}),
+			),
+			{
+				name: "agy-runner",
+				cwd: "/work/w",
+				status: "idle",
+				harness: "antigravity",
+			},
+		]);
+		expect(codex).toEqual({ available: true, sessions: [] });
+	});
+
+	// AG2: agy titles a conversation from its first message, so only a title
+	// shaped as a session name is one; any other is not shown.
+	test("an unlabelled agy terminal is named by a title shaped as a session name only", async () => {
+		const home = fixture({ ".claude/sessions/.keep": "" });
+		const titled = (address: string, title?: string) =>
+			agyTerminal(address, {
+				status: { app: "antigravity", state: "done", title },
+			});
+		const { toolEnv } = coreCase(home, [
+			titled("t7a", "agy-probe-2"),
+			titled("t7b", "Reply ready to message"),
+			titled("t7c", "Fix agy-probe-2"),
+			titled("t7d"),
+		]);
+		const { core, sessions } = await runningSessions(toolEnv, config());
+		expect(sessions.map(({ name }) => name)).toEqual([
+			"agy-probe-2",
+			"antigravity t7b (unnamed)",
+			"antigravity t7c (unnamed)",
+			"antigravity t7d (unnamed)",
+		]);
+		expect(core.terminals.map(({ session }) => session)).toEqual([
+			null,
+			null,
+			null,
+			null,
+		]);
+		expect(JSON.stringify(core)).not.toContain("Reply ready");
 	});
 
 	test("names the registry entry whose pid is the terminal's program or its foreground", async () => {

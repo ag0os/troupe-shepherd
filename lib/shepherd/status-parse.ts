@@ -11,6 +11,10 @@ export const STATUS_WORDS = [
 const SESSION_NAME =
 	/(?<![\w/.~:-])[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+(?![\w/.-])/g;
 
+/** A word that names a harness, not a part of a session name or a path. */
+const HARNESS_WORD =
+	/(?<![\w/.~-])(claude|codex|agy|antigravity)(?:-(?:code|cli))?(?![\w/-])/i;
+
 export type StatusItem = {
 	word: string;
 	known: boolean;
@@ -24,9 +28,16 @@ export type ListedSession = {
 	retired: boolean;
 	subagent: boolean;
 	codex: boolean;
+	/** The first harness word of its line is agy or Antigravity. */
+	antigravity?: true;
 };
 
 export type UncheckedSession = ListedSession & { reason: string };
+
+/** Whether a text is a session name and nothing more. */
+export function isSessionName(text: string): boolean {
+	return text.match(SESSION_NAME)?.[0] === text;
+}
 
 /** Whether CURRENT explicitly says that no NEXT item is set. */
 export function noNext(text: string): boolean {
@@ -68,12 +79,23 @@ export function listedSessions(text: string): ListedSession[] {
 			clauses.findLast((clause) => clause.names.length > 0 || clause.retired)
 				?.retired ?? false;
 		const subagent = /\bsubagent\b/i.test(body);
-		const codex = /\bcodex\b/i.test(body) && !/\bclaude\b/i.test(body);
+		const antigravity = /^(?:agy|antigravity)$/i.test(
+			body.match(HARNESS_WORD)?.[1] ?? "",
+		);
+		const codex =
+			!antigravity && /\bcodex\b/i.test(body) && !/\bclaude\b/i.test(body);
 		const active = clauses.find(
 			(clause) => !clause.retired && clause.names.length > 0,
 		)?.names[0];
 		if (active) {
-			sessions.push({ name: active, line: n, retired: false, subagent, codex });
+			sessions.push({
+				name: active,
+				line: n,
+				retired: false,
+				subagent,
+				codex,
+				...(antigravity ? { antigravity } : {}),
+			});
 		}
 		for (const clause of clauses.filter((entry) => entry.retired)) {
 			for (const name of clause.names) {

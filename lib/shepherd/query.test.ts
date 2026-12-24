@@ -5,6 +5,7 @@ import { assessCheckpoint, coveredPaths, hashPaths } from "./checkpoint";
 import type { CoreReply } from "./core-socket";
 import type { ToolEnv } from "./sessions";
 import {
+	agyTerminal,
 	fakeToolEnv,
 	jsonCommandResult,
 	type MakeTreeOptions,
@@ -1720,6 +1721,48 @@ describe("tool query sessions on herdr-core", () => {
 			code: 0,
 			stream: "stdout",
 		});
+	});
+
+	// AG7: the query shows an agy terminal's harness, matches its line by label
+	// or title, and finds no drift in a live one.
+	test("shows agy terminals with their harness, matched to their listed lines", async () => {
+		const fixture = sessionsTree({
+			"root/a/.shepherd/CURRENT.md":
+				"## Live sessions\n- ws-agy-1: Antigravity, Gemini Hydrogen\n- ws-agy-2: agy\n",
+		});
+		fixture.register([{ pid: 301, name: "b-1013", cwd: fixture.b }]);
+		const { env } = coreEnv(
+			fixture,
+			fixture.a,
+			[
+				agyTerminal("t9", {
+					cwd: fixture.a,
+					labels: { "shepherd.session": "ws-agy-1" },
+				}),
+				agyTerminal("t1b", {
+					cwd: "/elsewhere",
+					status: { app: "antigravity", state: "done", title: "ws-agy-2" },
+				}),
+				agyTerminal("t1c", { cwd: fixture.a }),
+			],
+			{ alive: [301] },
+		);
+		const { text } = await runTool(["query", "sessions"], {}, env);
+		expect(text).toContain(
+			[
+				"listed ws-agy-1 (antigravity)  CURRENT.md:2",
+				"listed ws-agy-2 (antigravity)  CURRENT.md:3",
+				`core antigravity ws-agy-1 t9 idle ${fixture.a}  (listed, prefix)`,
+				"core antigravity ws-agy-2 t1b done /elsewhere  (listed, prefix)",
+				`core antigravity (unnamed) t1c idle ${fixture.a}  (unlisted, no prefix)`,
+				"claude registry: 0 sessions",
+			].join("\n"),
+		);
+		const { json } = await query(["sessions"], env);
+		expect(json.drift).toEqual([]);
+		expect(
+			json.listed.map((entry: { antigravity?: true }) => entry.antigravity),
+		).toEqual([true, true]);
 	});
 
 	test("a leaked HERDR_ENV runs no herdr command and adds no problem", async () => {
