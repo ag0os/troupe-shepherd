@@ -61,6 +61,7 @@ import {
 import {
 	type ListedSession,
 	listedSessions,
+	mayBeAgy,
 	STATUS_WORDS,
 	titleNames,
 } from "./status-parse";
@@ -569,8 +570,8 @@ function sessionsFrom(
 
 	const owned = (cwd: string | null) =>
 		cwd !== null && ownsDirectory(target.dir, hasChildren, cwd);
-	const listedAs = (name: string | null) => {
-		const matches = listed.filter((entry) => entry.name === name);
+	const listedAs = (name: string | null, among = listed) => {
+		const matches = among.filter((entry) => entry.name === name);
 		const entry = matches.find(({ retired }) => !retired) ?? matches[0];
 		return entry ? { line: entry.line, retired: entry.retired } : null;
 	};
@@ -632,17 +633,22 @@ function sessionsFrom(
 		: [];
 
 	const titles = titleNames(listed);
+	const titled = listed.filter(mayBeAgy);
 	const terminals = core.terminals.flatMap((terminal) => {
 		const session = terminalSession(terminal, titles);
+		const entry = listedAs(
+			session,
+			terminal.session === null ? titled : listed,
+		);
 		const shown =
 			terminal.workspace !== null
 				? terminal.workspace === target.dir
-				: owned(terminal.cwd) || listedAs(session) !== null;
+				: owned(terminal.cwd) || entry !== null;
 		return shown
 			? [
 					{
 						...terminal,
-						listed: listedAs(session),
+						listed: entry,
 						prefixMatch: prefixMatch(session),
 					},
 				]
@@ -755,9 +761,12 @@ function sessionsFrom(
 		`prefix: ${prefix ?? "unknown"}`,
 		`caller: ${caller.name ?? "none"} (${caller.role})`,
 		...listed.map((entry) => {
-			const flags = (
-				["retired", "subagent", "codex", "antigravity"] as const
-			).filter((flag) => entry[flag]);
+			const flags = [
+				...(["retired", "subagent", "codex", "antigravity"] as const).filter(
+					(flag) => entry[flag],
+				),
+				...(entry.noHarness ? ["no harness"] : []),
+			];
 			return `listed ${entry.name}${flags.length > 0 ? ` (${flags.join(", ")})` : ""}  CURRENT.md:${entry.line}`;
 		}),
 		...registry.map(

@@ -13,28 +13,48 @@ const SESSION_NAME =
 
 /**
  * A word that names a harness, not a part of a longer hyphenated word, a file
- * name or a path. Past the start, `claude/...` and `codex/...` are branches.
+ * name or a path. `claude/...` and `codex/...` may be branches, and so may
+ * `claude-code/...` where a field begins with it.
  */
 const HARNESS_WORD =
-	/(?<![\w/.~-])(?!(?<!^)(?:claude|codex)\/)(claude|codex|agy|antigravity)(?:-(?:code|cli))?(?![\w-]|\.\w)/gi;
+	/(?<![\w/.-])(?!(?:claude|codex)\/|^(?:claude|codex)-(?:code|cli)\/)(claude|codex|agy|antigravity)(?:-(?:code|cli))?(?![\w-]|\.\w)/gi;
 
-/** `Claude` followed by a word other than `Code` or `cli`: a model's name. */
-const CLAUDE_MODEL = /^claude\s+(?!(?:code|cli)\b)\w/i;
+/**
+ * `Claude` before anything but `Code`, `cli` or what closes it (a quote, a
+ * bracket, a full stop): it may be a model's name, and agy runs Claude models.
+ */
+const CLAUDE_AND_MORE =
+	/^claude(?!(?:-|\s+)(?:code|cli)\b|[\s"'.\p{Pe}\p{Pf}]*$)/iu;
+
+/** A parenthetical between a name and a colon, with no semicolon in it. */
+const ASIDE = /^\s*\(([^();]*)\)\s*(?=:)/;
+
+/**
+ * What may stand between a name and its first field: spaces, quotes and at most
+ * one separator, then an opening bracket. A semicolon is not among them: it
+ * ends the name's clause.
+ */
+const FIELD_START =
+	/^[\s"'\p{Pi}\p{Pf}]*(?:(?:[-=]>|[\p{Pd}:,=|>→⇒])[\s"'\p{Pi}\p{Pf}]*)?(?:[([][\s"'\p{Pi}\p{Pf}]*)?/u;
 
 /**
  * The harness a line names, from the text after the active session's name: the
  * word its first field begins with, the field ending at the first comma or
- * semicolon. Null when the field begins with no harness word, also names a
- * different harness, or begins with a Claude model's name.
+ * semicolon. Null when the field is empty, begins with no harness word, also
+ * names a different harness, or begins with `Claude` and what may be a model.
  */
 function harnessAfterName(
 	text: string,
 ): "claude" | "codex" | "antigravity" | null {
-	const [field = ""] = text
-		.replaceAll("*", "")
-		.replace(/^[^\p{L}\p{N}/.~_]+/u, "")
+	const plain = text.replace(/[*_~]/g, "");
+	const aside = plain.match(ASIDE);
+	const skipped = aside?.[1]?.search(HARNESS_WORD) === -1 ? aside[0].length : 0;
+	const [field = ""] = plain
+		.slice(skipped)
+		.replace(FIELD_START, "")
 		.split(/[,;]/);
-	if (field.search(HARNESS_WORD) !== 0 || CLAUDE_MODEL.test(field)) return null;
+	if (field.search(HARNESS_WORD) !== 0 || CLAUDE_AND_MORE.test(field))
+		return null;
 	const [harness, other] = new Set(
 		[...field.matchAll(HARNESS_WORD)].map(([, word]) => {
 			const name = word?.toLowerCase();

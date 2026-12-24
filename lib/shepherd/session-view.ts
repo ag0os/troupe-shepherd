@@ -199,7 +199,7 @@ export function sessionView(input: SessionViewInput): SessionView {
 					code: "session-harness-missing",
 					name,
 					line,
-					message: `${name} (CURRENT.md:${line}) names no harness after its name, so its end cannot be judged; write claude, codex or agy there`,
+					message: `${name} (CURRENT.md:${line}): its first field after the name does not read as one harness, so its end cannot be judged; write claude, codex or agy first, then a comma`,
 				}),
 			),
 	];

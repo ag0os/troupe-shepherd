@@ -1833,7 +1833,7 @@ describe("tool query sessions on herdr-core", () => {
 			name: "ws-1",
 			line: 2,
 			message:
-				"ws-1 (CURRENT.md:2) names no harness after its name, so its end cannot be judged; write claude, codex or agy there",
+				"ws-1 (CURRENT.md:2): its first field after the name does not read as one harness, so its end cannot be judged; write claude, codex or agy first, then a comma",
 		};
 		for (const [terminals, drift] of [
 			[[], [missing]],
@@ -1852,9 +1852,45 @@ describe("tool query sessions on herdr-core", () => {
 			).toEqual([true, true]);
 		}
 		const { env } = coreEnv(fixture, fixture.a, [], { alive: [301] });
-		expect((await runTool(["query", "sessions"], {}, env)).text).toContain(
+		const { text } = await runTool(["query", "sessions"], {}, env);
+		expect(text).toContain(
 			`drift session-harness-missing ${missing.message}\n`,
 		);
+		// AG29: the text marks such a line, as it marks a Codex one.
+		expect(text).toContain(
+			"listed ws-1 (no harness)  CURRENT.md:2\nlisted fix-login (no harness)  CURRENT.md:3\n",
+		);
+	});
+
+	// AG31: a title is matched for an active line agy may stand on, so that line
+	// is the one its terminal is listed at; a label is matched by name alone.
+	test("lists a title named terminal at the line its title was matched for", async () => {
+		const fixture = sessionsTree({
+			"root/a/.shepherd/CURRENT.md":
+				"## Live sessions\n- ws-1: Claude Code\n- ws-1: agy\n",
+		});
+		const { env } = coreEnv(fixture, fixture.a, [
+			agyTerminal("t4", {
+				cwd: fixture.a,
+				status: { app: "antigravity", state: "idle", title: "ws-1" },
+			}),
+			agyTerminal("t9", {
+				cwd: fixture.a,
+				labels: { "shepherd.session": "ws-1" },
+			}),
+		]);
+		const { json } = await query(["sessions"], env);
+		expect(
+			json.core.terminals.map(
+				({ address, listed }: { address: string; listed: unknown }) => [
+					address,
+					listed,
+				],
+			),
+		).toEqual([
+			["t4", { line: 3, retired: false }],
+			["t9", { line: 2, retired: false }],
+		]);
 	});
 
 	// AG16: A terminal named by its title carries that name's `listed` and

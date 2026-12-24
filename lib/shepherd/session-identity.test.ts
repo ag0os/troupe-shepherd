@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkWorkspace } from "./check";
 import { runCheckpoint } from "./checkpoint-command";
@@ -171,9 +171,42 @@ describe("acceptance 2: a predecessor listed while another Shepherd runs", () =>
 				file: "CURRENT.md",
 				line: 6,
 				message:
-					"fg-1014 (CURRENT.md:6) names no harness after its name, so its end cannot be judged; write claude, codex or agy there",
+					"fg-1014 (CURRENT.md:6): its first field after the name does not read as one harness, so its end cannot be judged; write claude, codex or agy first, then a comma",
 			},
 		]);
+	});
+
+	// AG28: to say that a line names no harness takes no registry, so check says
+	// it with the registry unread, and says nothing else about sessions then.
+	test("check gives session-harness-missing alone when the Claude registry cannot be read", async () => {
+		const f = await fixture(PREDECESSOR);
+		writeFileSync(
+			join(f.workspace.state, "CURRENT.md"),
+			"Updated: 2026-10-15 09:00, fg-1015\n\n## Items\n\n## Live sessions\n- fg-1014: Gemini Hydrogen\n- fg-1013: Claude Code, Opus\n- fg-1012: Codex\n- fg-1011: agy\n",
+		);
+		rmSync(join(f.home, ".claude", "sessions"), { recursive: true });
+		expect(identityFindings(f).map(({ code, line }) => [code, line])).toEqual([
+			["session-harness-missing", 6],
+		]);
+	});
+
+	// AG30: the message is true of a line whose first field names two harnesses
+	// and of one that names it after other words, not only of one with none.
+	test("the harness finding does not say that a line with a harness word names none", async () => {
+		const f = await fixture(PREDECESSOR);
+		for (const line of [
+			"agy (Claude Sonnet 4.6), item x",
+			"runs on agy, Gemini",
+			"Opus, item x",
+		]) {
+			writeFileSync(
+				join(f.workspace.state, "CURRENT.md"),
+				`Updated: 2026-10-15 09:00, fg-1015\n\n## Items\n\n## Live sessions\n- fg-1014: ${line}\n`,
+			);
+			expect(identityFindings(f).map(({ message }) => message)).toEqual([
+				"fg-1014 (CURRENT.md:6): its first field after the name does not read as one harness, so its end cannot be judged; write claude, codex or agy first, then a comma",
+			]);
+		}
 	});
 
 	test("tool start shows the warnings under Check", async () => {

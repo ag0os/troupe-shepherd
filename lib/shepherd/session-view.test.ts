@@ -322,7 +322,7 @@ describe("sessionView", () => {
 				name: "forge-4",
 				line: 9,
 				message:
-					"forge-4 (CURRENT.md:9) names no harness after its name, so its end cannot be judged; write claude, codex or agy there",
+					"forge-4 (CURRENT.md:9): its first field after the name does not read as one harness, so its end cannot be judged; write claude, codex or agy first, then a comma",
 			},
 		]);
 	});

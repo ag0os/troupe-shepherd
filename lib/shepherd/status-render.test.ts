@@ -464,7 +464,7 @@ test("a name with no harness and an ended one beside an unnamed agy terminal hav
 	);
 	expect(text).toContain(
 		[
-			"  DRIFT     root-1 (CURRENT.md:5) names no harness after its name, so its end cannot be judged; write claude, codex or agy there",
+			"  DRIFT     root-1 (CURRENT.md:5): its first field after the name does not read as one harness, so its end cannot be judged; write claude, codex or agy first, then a comma",
 			"  unchecked root-1 (its line names no harness)",
 			"  unchecked root-agy-1 (its terminal has ended, but unnamed agy terminal t4 may run it)",
 			"  unchecked helper-1 (subagent, or unavailable session adapter: can't be checked)",
