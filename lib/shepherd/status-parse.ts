@@ -11,9 +11,13 @@ export const STATUS_WORDS = [
 const SESSION_NAME =
 	/(?<![\w/.~:-])[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+(?![\w/.-])/g;
 
-/** A word that names a harness, not a part of a session name or a path. */
+/**
+ * A word that names a harness, not a part of a longer hyphenated word, a file
+ * name or a path; the group holds agy's. Only agy's may have a slash after it,
+ * as `agy/<model>`: `claude/...` and `codex/...` are branch names.
+ */
 const HARNESS_WORD =
-	/(?<![\w/.~-])(claude|codex|agy|antigravity)(?:-(?:code|cli))?(?![\w/-])/i;
+	/(?<![\w/.~-])(?:(?:claude|codex)(?:-(?:code|cli))?(?!\/)|(agy|antigravity)(?:-(?:code|cli))?)(?![\w-]|\.\w)/i;
 
 export type StatusItem = {
 	word: string;
@@ -72,6 +76,7 @@ export function listedSessions(text: string): ListedSession[] {
 			continue;
 		}
 		const clauses = body.split(/;|\.(?=\s|$)/).map((clause) => ({
+			text: clause,
 			retired: /\b(?:retired|ended)\b/i.test(clause),
 			names: clause.match(SESSION_NAME) ?? [],
 		}));
@@ -79,14 +84,19 @@ export function listedSessions(text: string): ListedSession[] {
 			clauses.findLast((clause) => clause.names.length > 0 || clause.retired)
 				?.retired ?? false;
 		const subagent = /\bsubagent\b/i.test(body);
-		const antigravity = /^(?:agy|antigravity)$/i.test(
-			body.match(HARNESS_WORD)?.[1] ?? "",
-		);
-		const codex =
-			!antigravity && /\bcodex\b/i.test(body) && !/\bclaude\b/i.test(body);
 		const active = clauses.find(
 			(clause) => !clause.retired && clause.names.length > 0,
 		)?.names[0];
+		// Neither a retired session's clause nor the active session's own name
+		// says the active session's harness.
+		const said = clauses
+			.filter((clause) => !clause.retired || clause.names.length === 0)
+			.map((clause) => clause.text)
+			.join(";")
+			.replaceAll(active ?? "", "");
+		const antigravity = said.match(HARNESS_WORD)?.[1] !== undefined;
+		const codex =
+			!antigravity && /\bcodex\b/i.test(body) && !/\bclaude\b/i.test(body);
 		if (active) {
 			sessions.push({
 				name: active,

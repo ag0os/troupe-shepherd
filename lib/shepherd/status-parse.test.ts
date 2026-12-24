@@ -300,6 +300,13 @@ No NEXT is set`;
 	});
 });
 
+/** The harness the first session of a Live sessions line is read as. */
+const harness = (line: string) => {
+	const [session] = listedSessions(`## Live sessions\n- ${line}`);
+	if (session?.antigravity) return session.codex ? "both" : "antigravity";
+	return session?.codex ? "codex" : "claude";
+};
+
 describe("listedSessions", () => {
 	test("parses active and retired clauses and retired continuations", () => {
 		const sessions = listedSessions(`## Live sessions
@@ -344,11 +351,6 @@ describe("listedSessions", () => {
 	// AG3: the first harness word of a line decides whether it is an agy line;
 	// a name or a path that holds "agy" is no harness word.
 	test("marks a bullet whose first harness word is agy or Antigravity", () => {
-		const harness = (line: string) => {
-			const [session] = listedSessions(`## Live sessions\n- ${line}`);
-			if (session?.antigravity) return session.codex ? "both" : "antigravity";
-			return session?.codex ? "codex" : "claude";
-		};
 		for (const [line, expected] of [
 			["w-1: agy, Gemini Hydrogen low, Shepherd", "antigravity"],
 			["w-1: Antigravity, Gemini Hydrogen", "antigravity"],
@@ -371,6 +373,52 @@ describe("listedSessions", () => {
 			subagent: false,
 			codex: false,
 		});
+	});
+
+	// AG9: A line that writes the harness as `agy/<model>` is an Antigravity
+	// line, and a branch named `claude/...` or `codex/...` is no harness word.
+	test("reads agy/model as agy and a claude/ or codex/ branch as no harness", () => {
+		for (const [line, expected] of [
+			["w-1: agy/gemini-hydrogen-low, item x", "antigravity"],
+			["w-1: Antigravity/gemini-hydrogen", "antigravity"],
+			["w-1: branch claude/fix-login, agy", "antigravity"],
+			["w-1: branch codex/fix-login, agy", "antigravity"],
+		])
+			expect([line, harness(line ?? "")]).toEqual([line, expected]);
+	});
+
+	// AG10: A file name that holds a harness word is no harness word.
+	test("reads no harness in a file name, and one before a full stop", () => {
+		for (const [line, expected] of [
+			["w-1: edits CLAUDE.md, agy", "antigravity"],
+			["w-1: reads agy.md, Claude Code", "claude"],
+			["w-1: agy.", "antigravity"],
+			["w-1: agy. Serves item x", "antigravity"],
+		])
+			expect([line, harness(line ?? "")]).toEqual([line, expected]);
+	});
+
+	// AG11: A session's own name never says its harness.
+	test("reads no harness in the session's own name", () => {
+		for (const [line, expected] of [
+			["claude-code: agy", "antigravity"],
+			["codex-cli: agy", "antigravity"],
+			["agy-cli: Claude Code", "claude"],
+			["w-agy: Opus", "claude"],
+			["agy-1: Opus", "claude"],
+		])
+			expect([line, harness(line ?? "")]).toEqual([line, expected]);
+	});
+
+	// AG12: The harness of a retired session does not mark the active session on
+	// the same line.
+	test("reads no harness in a retired session's clause", () => {
+		for (const [line, expected] of [
+			["ws-0 (Claude Code) retired; ws-1, agy", "antigravity"],
+			["ws-0 (agy) retired; ws-1, Claude Code", "claude"],
+			["ws-1: Shepherd; agy, Gemini", "antigravity"],
+		])
+			expect([line, harness(line ?? "")]).toEqual([line, expected]);
 	});
 
 	test("marks subagent and Codex bullets", () => {
