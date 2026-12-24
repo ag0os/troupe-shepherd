@@ -14,6 +14,11 @@ export type Running = {
 	harness: "claude" | "codex" | "antigravity";
 	/** Claude Code made the name up; nobody gave it. */
 	derived?: true;
+	/**
+	 * On an unlabelled Antigravity session only, its `CoreTerminal.title`; it is
+	 * also the `name` once `nameByTitle` has matched it.
+	 */
+	title?: string;
 };
 
 export type AdapterResult =
@@ -68,7 +73,8 @@ export type CoreTerminal = {
 	session: string | null;
 	/**
 	 * The title of an unlabelled Antigravity terminal's conversation, only when
-	 * it is shaped as a session name: agy makes others up from the first message.
+	 * it is shaped as a session name: agy makes titles up from the first
+	 * message, so it names the session only when the lists have it.
 	 */
 	title?: string;
 	item: string | null;
@@ -658,15 +664,45 @@ export async function coreInventory(
 	};
 }
 
-/** The session a terminal is matched by: its label, else its title. */
-export function terminalSession(terminal: CoreTerminal): string | null {
-	return terminal.session ?? terminal.title ?? null;
+/**
+ * The session a terminal is matched by: its label, else its title when that is
+ * one of `titles`, the names a title may stand for (`titleNames`).
+ */
+export function terminalSession(
+	{ session, title }: Pick<CoreTerminal, "session" | "title">,
+	titles: ReadonlySet<string>,
+): string | null {
+	if (session !== null) return session;
+	return title !== undefined && titles.has(title) ? title : null;
+}
+
+/** Sessions with those whose title is one of `titles` named by it. */
+export function nameByTitle(
+	running: readonly Running[],
+	titles: ReadonlySet<string>,
+): Running[] {
+	return running.map((session) =>
+		session.title !== undefined && titles.has(session.title)
+			? { ...session, name: session.title }
+			: session,
+	);
+}
+
+/** Core's live terminals whose status record names one harness. */
+function liveTerminals(
+	core: CoreResult,
+	of: Running["harness"],
+): CoreTerminal[] {
+	return core.terminals.filter(
+		({ state, holds, harness }) =>
+			state === "live" && holds === "agent" && harness === of,
+	);
 }
 
 /**
- * Core's live terminals of one harness as running sessions, named by
- * `terminalSession`. A label alone never makes one, and no Claude terminal
- * does: the registry already has Claude.
+ * Core's live terminals of one harness as running sessions, named by their
+ * label. A label alone never makes one, and no Claude terminal does: the
+ * registry already has Claude.
  */
 export function coreSessions(
 	core: CoreResult,
@@ -675,18 +711,15 @@ export function coreSessions(
 	if (!core.available) return { available: false, reason: core.reason };
 	return {
 		available: true,
-		sessions: core.terminals
-			.filter(
-				({ state, holds, harness }) =>
-					state === "live" && holds === "agent" && harness === of,
-			)
-			.map((terminal) => ({
-				name:
-					terminalSession(terminal) ?? `${of} ${terminal.address} (unnamed)`,
-				cwd: terminal.cwd ?? "",
-				status: terminal.status ?? "?",
+		sessions: liveTerminals(core, of).map(
+			({ address, session, title, cwd, status }) => ({
+				name: session ?? `${of} ${address} (unnamed)`,
+				cwd: cwd ?? "",
+				status: status ?? "?",
 				harness: of,
-			})),
+				...(title === undefined ? {} : { title }),
+			}),
+		),
 	};
 }
 
@@ -706,16 +739,22 @@ export function silentTerminals(core: CoreResult): Map<string, string> {
 /**
  * What core's terminals say of listed names, where Codex is read through
  * herdr-core: `ended` names each session with a terminal under its label that
- * has finished or holds a shell, and none that holds `unknown` or `agent`.
+ * has finished or holds a shell, and none that holds `unknown` or `agent`;
+ * `unnamedAgy` is the address of the first live Antigravity terminal that
+ * neither its label nor its title names, which may run any of them.
  */
 export type CoreEvidence =
-	| { available: true; ended: ReadonlySet<string> }
+	| { available: true; ended: ReadonlySet<string>; unnamedAgy?: string }
 	| { available: false; reason: string };
 
-/** Core's evidence for `sessionView`, or undefined where Codex is not read through core. */
+/**
+ * Core's evidence for `sessionView`, or undefined where Codex is not read
+ * through core; `titles` as for `terminalSession`.
+ */
 export function coreEvidence(
 	host: Host,
 	core: CoreResult,
+	titles: ReadonlySet<string>,
 ): CoreEvidence | undefined {
 	if (!codexThroughCore(host)) return undefined;
 	if (!core.available) return { available: false, reason: core.reason };
@@ -727,7 +766,14 @@ export function coreEvidence(
 		else open.add(session);
 	}
 	for (const session of open) ended.delete(session);
-	return { available: true, ended };
+	const unnamed = liveTerminals(core, "antigravity").find(
+		(terminal) => terminalSession(terminal, titles) === null,
+	);
+	return {
+		available: true,
+		ended,
+		...(unnamed ? { unnamedAgy: unnamed.address } : {}),
+	};
 }
 
 /** Core's availability for a host that is not core, or a failed proof. */

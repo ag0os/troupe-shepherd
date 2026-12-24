@@ -13,11 +13,36 @@ const SESSION_NAME =
 
 /**
  * A word that names a harness, not a part of a longer hyphenated word, a file
- * name or a path; the group holds agy's. Only agy's may have a slash after it,
- * as `agy/<model>`: `claude/...` and `codex/...` are branch names.
+ * name or a path. Past the start, `claude/...` and `codex/...` are branches.
  */
 const HARNESS_WORD =
-	/(?<![\w/.~-])(?:(?:claude|codex)(?:-(?:code|cli))?(?!\/)|(agy|antigravity)(?:-(?:code|cli))?)(?![\w-]|\.\w)/i;
+	/(?<![\w/.~-])(?!(?<!^)(?:claude|codex)\/)(claude|codex|agy|antigravity)(?:-(?:code|cli))?(?![\w-]|\.\w)/gi;
+
+/** `Claude` followed by a word other than `Code` or `cli`: a model's name. */
+const CLAUDE_MODEL = /^claude\s+(?!(?:code|cli)\b)\w/i;
+
+/**
+ * The harness a line names, from the text after the active session's name: the
+ * word its first field begins with, the field ending at the first comma or
+ * semicolon. Null when the field begins with no harness word, also names a
+ * different harness, or begins with a Claude model's name.
+ */
+function harnessAfterName(
+	text: string,
+): "claude" | "codex" | "antigravity" | null {
+	const [field = ""] = text
+		.replaceAll("*", "")
+		.replace(/^[^\p{L}\p{N}/.~_]+/u, "")
+		.split(/[,;]/);
+	if (field.search(HARNESS_WORD) !== 0 || CLAUDE_MODEL.test(field)) return null;
+	const [harness, other] = new Set(
+		[...field.matchAll(HARNESS_WORD)].map(([, word]) => {
+			const name = word?.toLowerCase();
+			return name === "claude" || name === "codex" ? name : "antigravity";
+		}),
+	);
+	return harness && !other ? harness : null;
+}
 
 export type StatusItem = {
 	word: string;
@@ -32,8 +57,10 @@ export type ListedSession = {
 	retired: boolean;
 	subagent: boolean;
 	codex: boolean;
-	/** The first harness word of its line is agy or Antigravity. */
+	/** Its line names agy or Antigravity as the harness. */
 	antigravity?: true;
+	/** Active, not a subagent, and its line names no harness that can be read. */
+	noHarness?: true;
 };
 
 export type UncheckedSession = ListedSession & { reason: string };
@@ -41,6 +68,16 @@ export type UncheckedSession = ListedSession & { reason: string };
 /** Whether a text is a session name and nothing more. */
 export function isSessionName(text: string): boolean {
 	return text.match(SESSION_NAME)?.[0] === text;
+}
+
+/** Whether a listed session's line says agy, or says nothing that rules it out. */
+export function mayBeAgy(session: ListedSession): boolean {
+	return session.antigravity === true || session.noHarness === true;
+}
+
+/** The names a conversation title may stand for: those of active lines agy may be on. */
+export function titleNames(listed: readonly ListedSession[]): Set<string> {
+	return new Set(listed.filter(mayBeAgy).map(({ name }) => name));
 }
 
 /** Whether CURRENT explicitly says that no NEXT item is set. */
@@ -75,40 +112,41 @@ export function listedSessions(text: string): ListedSession[] {
 			}
 			continue;
 		}
-		const clauses = body.split(/;|\.(?=\s|$)/).map((clause) => ({
-			text: clause,
-			retired: /\b(?:retired|ended)\b/i.test(clause),
-			names: clause.match(SESSION_NAME) ?? [],
-		}));
+		let offset = 0;
+		const clauses = body.split(/;|\.(?=\s|$)/).map((clause) => {
+			const start = offset;
+			offset += clause.length + 1;
+			return {
+				start,
+				retired: /\b(?:retired|ended)\b/i.test(clause),
+				names: [...clause.matchAll(SESSION_NAME)],
+			};
+		});
 		retiredTail =
 			clauses.findLast((clause) => clause.names.length > 0 || clause.retired)
 				?.retired ?? false;
-		const subagent = /\bsubagent\b/i.test(body);
 		const active = clauses.find(
 			(clause) => !clause.retired && clause.names.length > 0,
-		)?.names[0];
-		// Neither a retired session's clause nor the active session's own name
-		// says the active session's harness.
-		const said = clauses
-			.filter((clause) => !clause.retired || clause.names.length === 0)
-			.map((clause) => clause.text)
-			.join(";")
-			.replaceAll(active ?? "", "");
-		const antigravity = said.match(HARNESS_WORD)?.[1] !== undefined;
-		const codex =
-			!antigravity && /\bcodex\b/i.test(body) && !/\bclaude\b/i.test(body);
-		if (active) {
+		);
+		const match = active?.names[0];
+		if (active && match) {
+			const [name] = match;
+			const subagent = /\bsubagent\b/i.test(body);
+			const harness = harnessAfterName(
+				body.slice(active.start + match.index + name.length),
+			);
 			sessions.push({
-				name: active,
+				name,
 				line: n,
 				retired: false,
 				subagent,
-				codex,
-				...(antigravity ? { antigravity } : {}),
+				codex: harness === "codex",
+				...(harness === "antigravity" ? { antigravity: true } : {}),
+				...(harness === null && !subagent ? { noHarness: true } : {}),
 			});
 		}
 		for (const clause of clauses.filter((entry) => entry.retired)) {
-			for (const name of clause.names) {
+			for (const [name] of clause.names) {
 				sessions.push({
 					name,
 					line: n,

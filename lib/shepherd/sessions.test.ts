@@ -14,6 +14,7 @@ import {
 	coreInventory,
 	herdrSessions,
 	latestClaudeTranscriptMtime,
+	nameByTitle,
 	namedSessions,
 	type Running,
 	runningSessions,
@@ -754,9 +755,10 @@ describe("herdr-core source", () => {
 		expect(codex).toEqual({ available: true, sessions: [] });
 	});
 
-	// AG2: agy titles a conversation from its first message, so only a title
-	// shaped as a session name is one; any other is not shown.
-	test("an unlabelled agy terminal is named by a title shaped as a session name only", async () => {
+	// AG2: agy titles a conversation from its first message, so the inventory
+	// names no terminal by one: it carries a title shaped as a session name for
+	// the lists to match, and shows no other.
+	test("an unlabelled agy terminal goes by its address and carries a title shaped as a session name only", async () => {
 		const home = fixture({ ".claude/sessions/.keep": "" });
 		const titled = (address: string, title?: string) =>
 			agyTerminal(address, {
@@ -769,19 +771,70 @@ describe("herdr-core source", () => {
 			titled("t7d"),
 		]);
 		const { core, sessions } = await runningSessions(toolEnv, config());
-		expect(sessions.map(({ name }) => name)).toEqual([
-			"agy-probe-2",
-			"antigravity t7b (unnamed)",
-			"antigravity t7c (unnamed)",
-			"antigravity t7d (unnamed)",
+		expect(sessions.map(({ name, title }) => [name, title])).toEqual([
+			["antigravity t7a (unnamed)", "agy-probe-2"],
+			["antigravity t7b (unnamed)", undefined],
+			["antigravity t7c (unnamed)", undefined],
+			["antigravity t7d (unnamed)", undefined],
 		]);
-		expect(core.terminals.map(({ session }) => session)).toEqual([
-			null,
-			null,
-			null,
-			null,
+		expect(
+			core.terminals.map(({ session, title }) => [session, title]),
+		).toEqual([
+			[null, "agy-probe-2"],
+			[null, undefined],
+			[null, undefined],
+			[null, undefined],
 		]);
 		expect(JSON.stringify(core)).not.toContain("Reply ready");
+	});
+
+	// AG21: a title names a session only when it is one of the names given.
+	test("nameByTitle names the sessions whose title is one of the names", async () => {
+		const home = fixture({ ".claude/sessions/.keep": "" });
+		const titled = (address: string, title: string, labels = {}) =>
+			agyTerminal(address, {
+				labels,
+				status: { app: "antigravity", state: "idle", title },
+			});
+		const { toolEnv } = coreCase(home, [
+			titled("t7a", "ws-agy-1"),
+			titled("t7b", "Follow-up"),
+			titled("t7c", "ws-agy-1", { "shepherd.session": "ws-agy-2" }),
+		]);
+		const { sessions } = await runningSessions(toolEnv, config());
+		expect(
+			nameByTitle(sessions, new Set(["ws-agy-1"])).map(({ name }) => name),
+		).toEqual(["ws-agy-1", "antigravity t7b (unnamed)", "ws-agy-2"]);
+	});
+
+	// AG22: the unnamed agy terminal is a live one with no label whose title is
+	// no name given; a finished one, a labelled one or another program is not.
+	test("coreEvidence gives the first live agy terminal nobody names", async () => {
+		const home = fixture({ ".claude/sessions/.keep": "" });
+		const others = [
+			agyTerminal("t7a", { labels: { "shepherd.session": "ws-agy-2" } }),
+			agyTerminal("t7b", {
+				status: { app: "antigravity", state: "idle", title: "ws-agy-1" },
+			}),
+			agyTerminal("t7c", { state: "finished", status: null }),
+			terminal("t7d", { status: { app: "codex", state: "idle" } }),
+		];
+		const unnamed = async (terminals: unknown[]) => {
+			const { toolEnv } = coreCase(home, terminals);
+			const { host, core } = await runningSessions(toolEnv, config());
+			const evidence = coreEvidence(host, core, new Set(["ws-agy-1"]));
+			return evidence?.available ? evidence.unnamedAgy : "unavailable";
+		};
+		expect(await unnamed(others)).toBeUndefined();
+		expect(
+			await unnamed([
+				...others,
+				agyTerminal("t7e", {
+					status: { app: "antigravity", state: "done", title: "Follow-up" },
+				}),
+				agyTerminal("t7f"),
+			]),
+		).toBe("t7e");
 	});
 
 	// AG14: A Codex or Claude terminal's title never names it, whatever its shape.
@@ -1219,12 +1272,11 @@ describe("herdr-core source", () => {
 			[open, finished],
 		]) {
 			expect(
-				coreEvidence(host, {
-					available: true,
-					reason: null,
-					terminals,
-					others: 0,
-				}),
+				coreEvidence(
+					host,
+					{ available: true, reason: null, terminals, others: 0 },
+					new Set(),
+				),
 			).toEqual({ available: true, ended: new Set() });
 		}
 	});

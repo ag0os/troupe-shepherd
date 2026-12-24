@@ -32,7 +32,7 @@ test("renders complete workspace blocks and the footer", () => {
 No NEXT is set
 ## Live sessions
 - delegate-one
-- gone-one`,
+- gone-one: Claude Code`,
 	});
 	cleanups.push(fixture.cleanup);
 	const home = join(fixture.root, "home");
@@ -82,7 +82,7 @@ source: Claude registry; Codex through Herdr: unchecked (not inside Herdr); suba
 test("returns the status JSON shape", () => {
 	const fixture = makeTree({
 		"home/root/.shepherd/CURRENT.md":
-			"Updated: today\n## Items\n- **NEXT**: ship it\n## Live sessions\n- missing-one",
+			"Updated: today\n## Items\n- **NEXT**: ship it\n## Live sessions\n- missing-one: Claude Code",
 	});
 	cleanups.push(fixture.cleanup);
 	const home = join(fixture.root, "home");
@@ -295,10 +295,14 @@ test("a gone session's line names its terminal that has finished or holds a shel
 		entry("t1b", "shell", "build-2"),
 		entry("t1c", "finished", "unlisted-1"),
 	]);
-	const { text } = statusOn(CORE, ["build-1", "build-2"], {
-		core,
-		codex: available(),
-	});
+	const { text } = statusOn(
+		CORE,
+		["build-1: Claude Code", "build-2: Claude Code"],
+		{
+			core,
+			codex: available(),
+		},
+	);
 	expect(text).toContain(
 		[
 			"  GONE      build-1 is listed (CURRENT.md:5) but not running; its terminal t9 has finished",
@@ -317,7 +321,7 @@ test("a listed session whose terminal reports no status has an unchecked line of
 	]);
 	const { text, json } = statusOn(
 		CORE,
-		["starting-1", "silent-1", "helper-1 subagent"],
+		["starting-1: Claude Code", "silent-1: Claude Code", "helper-1 subagent"],
 		{ core, codex: available() },
 	);
 	expect(text).toContain(
@@ -331,10 +335,14 @@ test("a listed session whose terminal reports no status has an unchecked line of
 	expect(text).not.toContain("GONE");
 	expect(text).not.toContain("unlisted-1");
 	expect(json.workspaces[0]?.live.gone).toEqual([]);
-	const alone = statusOn(CORE, ["starting-1", "silent-1"], {
-		core,
-		codex: available(),
-	}).text;
+	const alone = statusOn(
+		CORE,
+		["starting-1: Claude Code", "silent-1: Claude Code"],
+		{
+			core,
+			codex: available(),
+		},
+	).text;
 	expect(alone).toContain(
 		"  unchecked silent-1 (its terminal t1b reports no status)\n",
 	);
@@ -394,7 +402,7 @@ test("on the TUI the text keeps Herdr's footer and the JSON gains the host and a
 test("on the TUI a listed Claude name and a listed Codex name that are not running are GONE, not unchecked", () => {
 	const { text, json } = statusOn(
 		{ kind: "tui", pane: "p_3", mismatch: false },
-		["root-build-1", "root-cdx-1 codex"],
+		["root-build-1: Claude Code", "root-cdx-1 codex"],
 		{
 			core: {
 				available: false,
@@ -440,6 +448,32 @@ test("off herdr-core a listed agy session is unchecked on a line of its own", ()
 	}
 });
 
+// AG20, AG22: a reason that speaks of one session prints on that session's own
+// line, never in the shared one.
+test("a name with no harness and an ended one beside an unnamed agy terminal have lines of their own", () => {
+	const { text } = statusOn(
+		CORE,
+		["root-1: Opus", "root-agy-1: agy", "helper-1 subagent"],
+		{
+			core: inventory([
+				entry("t9", "finished", "root-agy-1"),
+				entry("t4", "agent", null, { harness: "antigravity" }),
+			]),
+			codex: available(),
+		},
+	);
+	expect(text).toContain(
+		[
+			"  DRIFT     root-1 (CURRENT.md:5) names no harness after its name, so its end cannot be judged; write claude, codex or agy there",
+			"  unchecked root-1 (its line names no harness)",
+			"  unchecked root-agy-1 (its terminal has ended, but unnamed agy terminal t4 may run it)",
+			"  unchecked helper-1 (subagent, or unavailable session adapter: can't be checked)",
+			"",
+		].join("\n"),
+	);
+	expect(text).not.toContain("GONE");
+});
+
 test("on core a Codex name no terminal shows running has a line of its own, and with core unavailable a Claude name joins the shared line", () => {
 	const none = "no terminal of this core shows it running";
 	const read = statusOn(CORE, ["cdx-1 codex", "helper-1 subagent"], {
@@ -465,7 +499,7 @@ test("on core a Codex name no terminal shows running has a line of its own, and 
 	]);
 
 	const reason = "terminal.list failed: scratch: no reply in time";
-	const unread = statusOn(CORE, ["build-1", "cdx-1 codex"], {
+	const unread = statusOn(CORE, ["build-1: Claude Code", "cdx-1 codex"], {
 		core: { available: false, reason, terminals: [] },
 		codex: { available: false, reason },
 	});

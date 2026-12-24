@@ -8,6 +8,7 @@ import { type Drift, sessionView } from "./session-view";
 import {
 	coreEvidence,
 	coreSessions,
+	nameByTitle,
 	type Running,
 	type RunningSessionsResult,
 	silentTerminals,
@@ -15,6 +16,7 @@ import {
 import {
 	type ListedSession,
 	listedSessions,
+	titleNames,
 	type UncheckedSession,
 } from "./status-parse";
 import {
@@ -110,9 +112,10 @@ export function liveReports(
 			listedSessions(texts.get(workspace.name) ?? ""),
 		]),
 	);
-	const listedNames = new Set(
-		[...allListed.values()].flat().map((session) => session.name),
-	);
+	const everyListed = [...allListed.values()].flat();
+	const listedNames = new Set(everyListed.map((session) => session.name));
+	const titles = titleNames(everyListed);
+	const sessions = nameByTitle(running.sessions, titles);
 	const hasChildren = new Set(
 		tree.workspaces
 			.filter((workspace) => hasChildWorkspace(tree, workspace))
@@ -145,7 +148,7 @@ export function liveReports(
 		return best?.workspace;
 	};
 	const silent = silentTerminals(running.core);
-	const core = coreEvidence(running.host, running.core);
+	const core = coreEvidence(running.host, running.core, titles);
 	const byWorkspace = new Map<string, LiveReport>();
 	for (const workspace of workspaces) {
 		const text = texts.get(workspace.name) ?? "";
@@ -153,7 +156,7 @@ export function liveReports(
 		const { ok, gone, unchecked, retiredButRunning, unlisted, drift } =
 			sessionView({
 				listed: allListed.get(workspace.name) ?? [],
-				running: running.sessions,
+				running: sessions,
 				sources: {
 					claude: running.claude,
 					codex: running.codex,
@@ -178,9 +181,7 @@ export function liveReports(
 				core,
 			});
 		byWorkspace.set(workspace.name, {
-			shepherd: running.sessions.filter((session) =>
-				owns(workspace, session.cwd),
-			),
+			shepherd: sessions.filter((session) => owns(workspace, session.cwd)),
 			ok,
 			gone,
 			unchecked,
@@ -189,7 +190,7 @@ export function liveReports(
 			drift,
 		});
 	}
-	const unattributed = running.sessions.filter(
+	const unattributed = sessions.filter(
 		(session) => !listedNames.has(session.name) && !owner(session.cwd),
 	);
 	return { byWorkspace, unattributed };

@@ -303,9 +303,17 @@ No NEXT is set`;
 /** The harness the first session of a Live sessions line is read as. */
 const harness = (line: string) => {
 	const [session] = listedSessions(`## Live sessions\n- ${line}`);
-	if (session?.antigravity) return session.codex ? "both" : "antigravity";
-	return session?.codex ? "codex" : "claude";
+	const marks = [
+		...(session?.codex ? ["codex"] : []),
+		...(session?.antigravity ? ["antigravity"] : []),
+		...(session?.noHarness ? ["none"] : []),
+	];
+	return marks.length > 0 ? marks.join(" and ") : "claude";
 };
+
+/** Each line beside the harness it is read as. */
+const harnesses = (cases: readonly (readonly [string, string])[]) =>
+	cases.map(([line]) => [line, harness(line)]);
 
 describe("listedSessions", () => {
 	test("parses active and retired clauses and retired continuations", () => {
@@ -323,6 +331,7 @@ describe("listedSessions", () => {
 				retired: false,
 				subagent: false,
 				codex: false,
+				noHarness: true,
 			},
 			{
 				name: "forge-old-1",
@@ -348,24 +357,42 @@ describe("listedSessions", () => {
 		]);
 	});
 
-	// AG3: the first harness word of a line decides whether it is an agy line;
-	// a longer hyphenated name or a path that holds "agy" is no harness word.
-	test("marks a bullet whose first harness word is agy or Antigravity", () => {
-		for (const [line, expected] of [
+	// AG3: the harness of a line is the word its first field begins with, the
+	// field that runs from the name to the first comma or semicolon; no word
+	// after it counts.
+	test("reads the harness from the first field after the name", () => {
+		const cases = [
 			["w-1: agy, Gemini Hydrogen low, Shepherd", "antigravity"],
 			["w-1: Antigravity, Gemini Hydrogen", "antigravity"],
 			["`w-1` (antigravity)", "antigravity"],
+			["**w-1**: AGY, Gemini", "antigravity"],
+			["w-1, agy, Gemini", "antigravity"],
 			["w-1 agy-cli", "antigravity"],
+			["w-1: agy cli, Gemini", "antigravity"],
 			["w-1: agy, reviews the Claude module", "antigravity"],
 			["w-1: agy, reviews the Codex module", "antigravity"],
+			["w-1: agy, Claude Sonnet 4.6, item x", "antigravity"],
+			["w-1: Claude", "claude"],
+			["w-1: claude, Opus", "claude"],
 			["w-1: Claude Code, Opus, the agy slice", "claude"],
+			["w-1: Claude Code (auto mode), Opus", "claude"],
+			["w-1: Claude (auto mode), Opus", "claude"],
 			["w-1: claude-code, the agy slice", "claude"],
-			["w-agy-1: Opus, Shepherd", "claude"],
-			["w-1: Opus, branch refine/agy-sessions", "claude"],
+			["w-1: claude cli; the agy slice", "claude"],
+			["w-1: Claude Code, now on agy", "claude"],
 			["w-1: Codex, the agy slice", "codex"],
 			["w-1: codex-cli, the Antigravity slice", "codex"],
-		])
-			expect([line, harness(line ?? "")]).toEqual([line, expected]);
+			["w-1: Codex delegate for evals, GPT", "codex"],
+			["w-1", "none"],
+			["w-1: Opus 5.5, Claude Code, x", "none"],
+			["w-1: Opus, branch refine/agy-sessions", "none"],
+			["w-1: reviews the agy slice, Claude Code", "none"],
+			["w-1: Opus, serves Antigravity support", "none"],
+			["w-1: was codex, now agy", "none"],
+			["w-1: pairs with agy, Codex", "none"],
+			["w-1 (Herdr w2:p3): Claude Code", "none"],
+		] as const;
+		expect(harnesses(cases)).toEqual(cases.map((entry) => [...entry]));
 		expect(listedSessions("## Live sessions\n- w-1 agy retired")[0]).toEqual({
 			name: "w-1",
 			line: 2,
@@ -375,50 +402,117 @@ describe("listedSessions", () => {
 		});
 	});
 
-	// AG9: A line that writes the harness as `agy/<model>` is an Antigravity
-	// line, and a branch named `claude/...` or `codex/...` is no harness word.
-	test("reads agy/model as agy and a claude/ or codex/ branch as no harness", () => {
-		for (const [line, expected] of [
-			["w-1: agy/gemini-hydrogen-low, item x", "antigravity"],
-			["w-1: Antigravity/gemini-hydrogen", "antigravity"],
-			["w-1: branch claude/fix-login, agy", "antigravity"],
-			["w-1: branch codex/fix-login, agy", "antigravity"],
-		])
-			expect([line, harness(line ?? "")]).toEqual([line, expected]);
+	// AG17: a first field that also names a different harness, or in which
+	// another word follows `Claude` alone (a model name, and agy runs Claude
+	// models), names no harness.
+	test("reads no harness in a field that names two, nor in a Claude model's name", () => {
+		const cases = [
+			["w-1: Claude Code on the agy slice", "none"],
+			["w-1: codex through claude", "none"],
+			["w-1: agy after Claude Code", "none"],
+			["w-1: Claude Code, then agy", "claude"],
+			["w-1: Codex, was Codex", "codex"],
+			["w-1: Codex and codex", "codex"],
+			["w-1: Claude Sonnet 4.6 on agy", "none"],
+			["w-1: Claude Opus 5.5", "none"],
+			["w-1: **Claude** Opus 5.5, item x", "none"],
+			["w-1: Claude Sonnet 4.6, agy", "none"],
+			["w-1: Claude codebase review", "none"],
+		] as const;
+		expect(harnesses(cases)).toEqual(cases.map((entry) => [...entry]));
 	});
 
-	// AG10: A file name that holds a harness word is no harness word.
+	// AG9: the first field may hold a model after a slash, and a branch named
+	// `claude/...` or `codex/...` later in it names no second harness.
+	test("reads agy/model as agy and a claude/ or codex/ branch as no harness", () => {
+		const cases = [
+			["w-1: agy/gemini-hydrogen-low, item x", "antigravity"],
+			["w-1: Antigravity/gemini-hydrogen", "antigravity"],
+			["w-1: codex/gpt-6, item x", "codex"],
+			["w-1: branch claude/fix-login, agy", "none"],
+			["w-1: branch codex/fix-login, agy", "none"],
+			["w-1: Claude Code on codex/fix-login, Opus", "claude"],
+			["w-1: agy on claude/fix-login, Gemini", "antigravity"],
+			["w-1: Claude Code, now agy/gemini-hydrogen", "claude"],
+			["w-1: Claude Code to agy/gemini-hydrogen", "none"],
+			["w-1: ~/claude/notes, agy", "none"],
+		] as const;
+		expect(harnesses(cases)).toEqual(cases.map((entry) => [...entry]));
+	});
+
+	// AG10: a harness word is a whole word: a file name or a longer hyphenated
+	// word that begins with one is none, and a full stop may follow it.
 	test("reads no harness in a file name, and one before a full stop", () => {
-		for (const [line, expected] of [
-			["w-1: edits CLAUDE.md, agy", "antigravity"],
-			["w-1: reads agy.md, Claude Code", "claude"],
+		const cases = [
+			["w-1: edits CLAUDE.md, agy", "none"],
+			["w-1: CLAUDE.md edits, agy", "none"],
+			["w-1: reads agy.md, Claude Code", "none"],
+			["w-1: agy.md, Claude Code", "none"],
+			["w-1: codex-helper, agy", "none"],
+			["w-1: Claude Code edits agy.md, Opus", "claude"],
 			["w-1: agy.", "antigravity"],
 			["w-1: agy. Serves item x", "antigravity"],
-		])
-			expect([line, harness(line ?? "")]).toEqual([line, expected]);
+		] as const;
+		expect(harnesses(cases)).toEqual(cases.map((entry) => [...entry]));
 	});
 
 	// AG11: A session's own name never says its harness.
 	test("reads no harness in the session's own name", () => {
-		for (const [line, expected] of [
+		const cases = [
 			["claude-code: agy", "antigravity"],
 			["codex-cli: agy", "antigravity"],
 			["agy-cli: Claude Code", "claude"],
-			["w-agy: Opus", "claude"],
-			["agy-1: Opus", "claude"],
-		])
-			expect([line, harness(line ?? "")]).toEqual([line, expected]);
+			["w-agy: Opus", "none"],
+			["agy-1: Opus", "none"],
+			["w-agy-1: Opus, Shepherd", "none"],
+			["claude-1", "none"],
+			["codex-1: Shepherd", "none"],
+		] as const;
+		expect(harnesses(cases)).toEqual(cases.map((entry) => [...entry]));
 	});
 
 	// AG12: The harness of a retired session does not mark the active session on
-	// the same line.
+	// the same line, also when the retired name begins with the active one.
 	test("reads no harness in a retired session's clause", () => {
-		for (const [line, expected] of [
+		const cases = [
 			["ws-0 (Claude Code) retired; ws-1, agy", "antigravity"],
 			["ws-0 (agy) retired; ws-1, Claude Code", "claude"],
-			["ws-1: Shepherd; agy, Gemini", "antigravity"],
-		])
-			expect([line, harness(line ?? "")]).toEqual([line, expected]);
+			["ws-1-old (Claude Code) retired; ws-1, agy", "antigravity"],
+			["ws-0 (Claude Code) retired. ws-1: agy", "antigravity"],
+			["ws-1: agy, took over; ws-0 (Claude Code) retired", "antigravity"],
+			["ws-1; ws-0 (Claude Code) retired", "none"],
+			["ws-1: Shepherd; agy, Gemini", "none"],
+			["ws-1: Shepherd. agy, took over from ws-0 (retired)", "none"],
+		] as const;
+		expect(harnesses(cases)).toEqual(cases.map((entry) => [...entry]));
+	});
+
+	// AG18: the mark stands on active lines only, and not on a subagent's,
+	// whose end is never judged.
+	test("marks no harness on an active line only, never on a subagent's", () => {
+		expect(
+			listedSessions(
+				"## Live sessions\n- w-1: Opus; w-0 retired\n- w-2 subagent\n- w-3 retired",
+			).map(({ name, noHarness }) => [name, noHarness]),
+		).toEqual([
+			["w-1", true],
+			["w-0", undefined],
+			["w-2", undefined],
+			["w-3", undefined],
+		]);
+	});
+
+	// AG23: a line with Claude Code or Codex in its first field reads as that
+	// harness, whatever a later field or another session's clause names.
+	test("reads a Codex line that names Claude later as Codex, and the reverse", () => {
+		const cases = [
+			["w-1: Codex, reviews the Claude module", "codex"],
+			["w-1: Codex, GPT; w-0 (Claude Code) retired", "codex"],
+			["w-1: Codex, reads CLAUDE.md", "codex"],
+			["w-claude-1: Codex, GPT", "codex"],
+			["w-1: Claude Code, reviews the Codex module", "claude"],
+		] as const;
+		expect(harnesses(cases)).toEqual(cases.map((entry) => [...entry]));
 	});
 
 	test("marks subagent and Codex bullets", () => {
@@ -448,6 +542,7 @@ describe("listedSessions", () => {
 				retired: false,
 				subagent: false,
 				codex: false,
+				noHarness: true,
 			},
 		]);
 	});

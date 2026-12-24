@@ -156,6 +156,26 @@ describe("acceptance 2: a predecessor listed while another Shepherd runs", () =>
 		expect(identityFindings(f)).toEqual([]);
 	});
 
+	// AG20: plain check cannot judge a name whose line names no harness, and
+	// asks for the harness instead of calling the session gone.
+	test("check gives session-harness-missing for a listed name with no harness", async () => {
+		const f = await fixture(PREDECESSOR);
+		writeFileSync(
+			join(f.workspace.state, "CURRENT.md"),
+			"Updated: 2026-10-15 09:00, fg-1015\n\n## Items\n\n## Live sessions\n- fg-1014: Gemini Hydrogen\n- fg-1015: Opus\n- fix-login\n- fg-helper-1 subagent\n",
+		);
+		expect(identityFindings(f)).toEqual([
+			{
+				level: "warn",
+				code: "session-harness-missing",
+				file: "CURRENT.md",
+				line: 6,
+				message:
+					"fg-1014 (CURRENT.md:6) names no harness after its name, so its end cannot be judged; write claude, codex or agy there",
+			},
+		]);
+	});
+
 	test("tool start shows the warnings under Check", async () => {
 		const f = await fixture(PREDECESSOR);
 		const start = runStart(f.workspace, discoverTree(f.dir), f.env, f.config, {

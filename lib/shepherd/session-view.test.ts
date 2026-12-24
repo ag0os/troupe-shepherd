@@ -233,6 +233,179 @@ describe("sessionView", () => {
 		]);
 	});
 
+	// AG19: a name whose line names no harness is live when any source shows it,
+	// and gone only when core shows its end and the registry can be read.
+	test("a name with no harness is live, silent, gone or unchecked, in that order", () => {
+		const none = { noHarness: true } as const;
+		const input = {
+			listed: [
+				listed("forge-1", none),
+				listed("forge-2", none),
+				listed("forge-3", none),
+				listed("forge-4", none),
+				listed("forge-5", none),
+			],
+			running: [
+				running("forge-1"),
+				{ ...running("forge-2"), harness: "codex" as const },
+			],
+			silentTerminals: new Map([
+				["forge-1", "t8"],
+				["forge-3", "t9"],
+			]),
+			core: { available: true as const, ended: new Set(["forge-4"]) },
+		};
+		const answers = (result: ReturnType<typeof view>) => ({
+			ok: result.ok,
+			gone: result.gone.map(({ name }) => name),
+			unchecked: result.unchecked.map(({ name, reason }) => [name, reason]),
+		});
+		const noHarness = "its line names no harness";
+		expect(answers(view(input))).toEqual({
+			ok: ["forge-1", "forge-2"],
+			gone: ["forge-4"],
+			unchecked: [
+				["forge-3", "its terminal t9 reports no status"],
+				["forge-5", noHarness],
+			],
+		});
+		const unreadRegistry = {
+			claude: { available: false, reason: "no registry" },
+		};
+		expect(answers(view({ ...input, sources: unreadRegistry }))).toEqual({
+			ok: ["forge-1", "forge-2"],
+			gone: [],
+			unchecked: [
+				["forge-3", "its terminal t9 reports no status"],
+				["forge-4", noHarness],
+				["forge-5", noHarness],
+			],
+		});
+		for (const core of [
+			undefined,
+			{ available: false as const, reason: "terminal.list failed: x" },
+		])
+			expect(
+				answers(view({ listed: [listed("forge-5", none)], core })),
+			).toEqual({ ok: [], gone: [], unchecked: [["forge-5", noHarness]] });
+	});
+
+	// AG20: the finding stands for each name `session-gone` covers (active, with
+	// the prefix, not a subagent) that is left unjudged for want of a harness.
+	test("a name left unchecked for want of a harness gives session-harness-missing", () => {
+		const none = { noHarness: true } as const;
+		const { drift } = view({
+			listed: [
+				listed("forge-1", none),
+				listed("forge-2", none),
+				listed("forge-3", none),
+				listed("forge-4", none),
+				listed("fix-login", none),
+				listed("forge-helper-1", { subagent: true }),
+				listed("forge-0", { retired: true }),
+			],
+			running: [running("forge-1")],
+			writer: "forge-1",
+			silentTerminals: new Map([["forge-2", "t9"]]),
+			core: { available: true, ended: new Set(["forge-3"]) },
+		});
+		expect(drift).toEqual([
+			{
+				code: "session-gone",
+				name: "forge-3",
+				line: 9,
+				message:
+					"forge-3 is listed live (CURRENT.md:9) but not running; running Shepherd: forge-1",
+			},
+			{
+				code: "session-harness-missing",
+				name: "forge-4",
+				line: 9,
+				message:
+					"forge-4 (CURRENT.md:9) names no harness after its name, so its end cannot be judged; write claude, codex or agy there",
+			},
+		]);
+	});
+
+	// AG21: a session known by its title counts toward an agy line and one with
+	// no harness, never toward a Claude, Codex or retired line.
+	test("a session named by its title is live on an agy line or one with no harness only", () => {
+		const titled = (name: string): Running => ({
+			...running(name),
+			harness: "antigravity",
+			title: name,
+		});
+		const result = view({
+			listed: [
+				listed("forge-agy-1", { antigravity: true }),
+				listed("forge-2", { noHarness: true }),
+				listed("forge-build-1"),
+				listed("forge-cdx-1", { codex: true }),
+				listed("forge-0", { retired: true }),
+			],
+			running: [
+				"forge-agy-1",
+				"forge-2",
+				"forge-build-1",
+				"forge-cdx-1",
+				"forge-0",
+			].map(titled),
+			sources: {
+				claude: { available: true },
+				codex: { available: true },
+				antigravity: { available: true },
+			},
+		});
+		expect(result.ok).toEqual(["forge-agy-1", "forge-2"]);
+		expect(result.gone.map(({ name }) => name)).toEqual([
+			"forge-build-1",
+			"forge-cdx-1",
+		]);
+		expect(result.retiredButRunning).toEqual([]);
+	});
+
+	// AG22: an unnamed live agy terminal may run any session whose terminal has
+	// ended, but only an agy one or one whose harness nobody wrote.
+	test("an ended terminal is no proof for an agy line while an unnamed agy terminal is live", () => {
+		const input = {
+			listed: [
+				listed("forge-agy-1", { antigravity: true }),
+				listed("forge-2", { noHarness: true }),
+				listed("forge-cdx-1", { codex: true }),
+				listed("forge-agy-2", { antigravity: true }),
+			],
+			sources: {
+				claude: { available: true },
+				codex: { available: true },
+				antigravity: { available: true },
+			},
+		};
+		const ended = new Set(["forge-agy-1", "forge-2", "forge-cdx-1"]);
+		const doubted = view({
+			...input,
+			core: { available: true, ended, unnamedAgy: "t4" },
+		});
+		const doubt =
+			"its terminal has ended, but unnamed agy terminal t4 may run it";
+		expect(doubted.gone.map(({ name }) => name)).toEqual(["forge-cdx-1"]);
+		expect(doubted.unchecked.map(({ name, reason }) => [name, reason])).toEqual(
+			[
+				["forge-agy-1", doubt],
+				["forge-2", doubt],
+				["forge-agy-2", "no terminal of this core shows it running"],
+			],
+		);
+		expect(doubted.drift.map(({ code, name }) => [code, name])).toEqual([
+			["session-gone", "forge-cdx-1"],
+			["session-harness-missing", "forge-2"],
+		]);
+		expect(
+			view({ ...input, core: { available: true, ended } }).gone.map(
+				({ name }) => name,
+			),
+		).toEqual(["forge-agy-1", "forge-2", "forge-cdx-1"]);
+	});
+
 	// AG5: where nothing reads Antigravity, an agy name is unchecked.
 	test("an agy name with no Antigravity source is unchecked, not gone", () => {
 		const result = view({
