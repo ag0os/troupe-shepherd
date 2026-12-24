@@ -403,7 +403,8 @@ describe("listedSessions", () => {
 
 	// AG24: marks, spaces and at most one separator stand between the name and
 	// its first field. A semicolon ends the clause, so it is never skipped, and
-	// a field left empty names no harness.
+	// a field left empty names no harness. A tilde is no such mark: it strikes a
+	// word out or begins a home path, so none stands before or in the harness.
 	test("starts the first field past one separator and never past a semicolon", () => {
 		const cases = [
 			["ws-1, agy", "antigravity"],
@@ -417,7 +418,13 @@ describe("listedSessions", () => {
 			["ws-1 \u2192 Claude Code, Opus", "claude"],
 			["**ws-1:** Claude Code, Opus", "claude"],
 			["ws-1: _agy_", "antigravity"],
-			["ws-1: ~agy~", "antigravity"],
+			['"ws-1": agy', "antigravity"],
+			["ws-1: ~~Claude Code~~, agy", "none"],
+			["ws-1: ~~Codex~~, agy", "none"],
+			["ws-1: ~claude, agy", "none"],
+			["ws-1: ~agy~", "none"],
+			["ws-1: ~agy/notes", "none"],
+			["ws-1: Claude ~~Code~~, agy", "none"],
 			["ws-1: __Codex__, GPT, task", "codex"],
 			["ws-1: __Claude Code__", "claude"],
 			['ws-1: "Claude Code", Opus', "claude"],

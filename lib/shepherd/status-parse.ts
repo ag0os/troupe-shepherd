@@ -46,7 +46,7 @@ const FIELD_START =
 function harnessAfterName(
 	text: string,
 ): "claude" | "codex" | "antigravity" | null {
-	const plain = text.replace(/[*_~]/g, "");
+	const plain = text.replace(/[*_]/g, "");
 	const aside = plain.match(ASIDE);
 	const skipped = aside?.[1]?.search(HARNESS_WORD) === -1 ? aside[0].length : 0;
 	const [field = ""] = plain
