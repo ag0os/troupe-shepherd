@@ -1942,6 +1942,103 @@ describe("framework flags and passthrough (D-028, AC #6)", () => {
 	});
 });
 
+// The whole argv and header of one fresh and one resumed launch per backend, so
+// work on another backend cannot move a byte of either. The prompt's other
+// layers are held by the fixtures above.
+describe("the whole argv and header of a launch", () => {
+	const header = (cwd: string, lines: string[]) =>
+		[
+			"# Shepherd session context",
+			"",
+			`- Launch directory: ${cwd}`,
+			`- State directory: ${cwd}/.shepherd`,
+			"- Date: 2026-10-02",
+			...lines,
+			"- Terminal host: none",
+			"- Enclosing workspace: none",
+			"- Workspaces beneath: none within 3 levels",
+			"- Gated modules loaded: none",
+			"- Charter: loaded",
+			"- Workspace-local integrations loaded: local-a.md",
+		].join("\n");
+	const DELEGATES = "delegates: Claude 45%, Codex 80%, other backends 45%";
+
+	test("claude, fresh and resumed", async () => {
+		const { cwd } = build("plain");
+		const settings = JSON.stringify({
+			permissions: { allow: STATIC_RULES },
+		});
+		for (const [tail, model, naming, name] of [
+			[
+				[],
+				"backend default (unknown)",
+				[
+					"- Session name: ws-1002 (set by the launcher: use it as it stands in CURRENT.md and in messages, do not rename yourself)",
+				],
+				["-n", "ws-1002"],
+			],
+			[["--resume", "abc"], "saved conversation (unknown)", [], []],
+		] as const) {
+			const run = await execute(["hi", "--", ...tail], cwd);
+			expect(run).toMatchObject({ code: 0, stdout: "", stderr: "" });
+			const argv = run.records[0]?.argv ?? [];
+			const prompt = argv[argv.indexOf("--append-system-prompt") + 1] ?? "";
+			expect(argv).toEqual([
+				"--append-system-prompt",
+				prompt,
+				...name,
+				"--settings",
+				settings,
+				...tail,
+				"--",
+				"hi",
+			]);
+			expect(prompt.split(PROMPT_SEPARATOR).at(-1)).toBe(
+				header(cwd, [
+					"- Backend: claude-cli",
+					`- Model: ${model}; handoff ceiling: 45% of context window; ${DELEGATES}`,
+					...naming,
+				]),
+			);
+		}
+	});
+
+	test("codex, fresh and resumed", async () => {
+		const { cwd } = build("plain");
+		for (const [tail, model, naming] of [
+			[
+				[],
+				"backend default (unknown)",
+				[
+					"- Session name: not set (Codex takes no name at launch: name it with its rename dialog, suggested ws-1002, then record the name the host reports)",
+				],
+			],
+			[["resume", "abc"], "saved conversation (unknown)", []],
+		] as const) {
+			const run = await execute(
+				["--backend", "codex", "hi", "--", ...tail],
+				cwd,
+			);
+			expect(run).toMatchObject({ code: 0, stdout: "", stderr: "" });
+			const argv = run.records[0]?.argv ?? [];
+			const config =
+				argv.find((arg) => arg.startsWith("developer_instructions=")) ?? "";
+			expect(argv).toEqual(["-c", config, ...tail, "--", "hi"]);
+			const prompt: string = JSON.parse(
+				config.slice("developer_instructions=".length),
+			);
+			expect(prompt.split(PROMPT_SEPARATOR).at(-1)).toBe(
+				header(cwd, [
+					"- Backend: codex-cli",
+					`- Model: ${model}; handoff ceiling: 80% of context window; ${DELEGATES}`,
+					...naming,
+					`- Codex home: ${join(root, "home", ".codex")} (Codex default)`,
+				]),
+			);
+		}
+	});
+});
+
 describe("preview is side-effect free (D-012)", () => {
 	test("every preview leaves the fixture byte-for-byte unchanged and prints only the envelope", async () => {
 		for (const name of Object.keys(FIXTURE_SET)) {
