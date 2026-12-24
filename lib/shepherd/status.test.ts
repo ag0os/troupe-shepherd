@@ -783,6 +783,45 @@ describe("liveReports on herdr-core", () => {
 		]);
 	});
 
+	// AG34: a terminal named by the title of one workspace's agy line carries
+	// that name in the sessions of the workspace it runs in, where it is not
+	// unlisted, and is not unattributed when it runs outside the tree.
+	test("a terminal named by its title carries that name wherever it runs", async () => {
+		const { result, tree } = fixture({
+			"root/.shepherd/CURRENT.md": "## Live sessions\n",
+			"root/a/.shepherd/charter.md": "Charter",
+			"root/a/.shepherd/CURRENT.md": "## Live sessions\n",
+			"root/b/.shepherd/charter.md": "Charter",
+			"root/b/.shepherd/CURRENT.md":
+				"## Live sessions\n- b-agy-1: agy\n- b-agy-2: agy",
+			"home/.claude/sessions/.keep": "",
+		});
+		const home = join(result.root, "home");
+		const inside = join(result.root, "root", "a");
+		const { byWorkspace, unattributed } = liveReports(
+			tree.workspaces,
+			tree,
+			await onCore(home, [
+				agyTerminal("t9", { ...titled("b-agy-1"), cwd: inside }),
+				agyTerminal("t1b", { ...titled("b-agy-2"), cwd: "/elsewhere" }),
+			]),
+			home,
+			new Map(),
+		);
+		const byDir = (dir: string) => {
+			const workspace = tree.workspaces.find((entry) => entry.dir === dir);
+			return byWorkspace.get(workspace?.name ?? "");
+		};
+		const a = byDir(inside);
+		expect(a?.shepherd.map(({ name }) => name)).toEqual(["b-agy-1"]);
+		expect(a?.unlisted).toEqual([]);
+		expect(byDir(join(result.root, "root", "b"))?.ok).toEqual([
+			"b-agy-1",
+			"b-agy-2",
+		]);
+		expect(unattributed).toEqual([]);
+	});
+
 	// AG22: a session resumed by hand has a finished labelled terminal and a
 	// live one with neither label nor its name for title.
 	test("an ended agy terminal beside an unnamed live one leaves the name unchecked, naming that terminal", async () => {

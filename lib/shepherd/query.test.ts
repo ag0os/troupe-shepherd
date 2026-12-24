@@ -1862,6 +1862,42 @@ describe("tool query sessions on herdr-core", () => {
 		);
 	});
 
+	// AG32: the status matches titles against the whole tree's lists, the query
+	// against one workspace's, so a terminal titled with another workspace's agy
+	// name casts doubt on an ended session in the query only.
+	test("another workspace's agy title names a terminal for the status and not for the query", async () => {
+		const fixture = sessionsTree({
+			"root/a/.shepherd/CURRENT.md": "## Live sessions\n- ws-agy-1: agy\n",
+			"root/b/.shepherd/CURRENT.md": "## Live sessions\n- b-agy-1: agy\n",
+		});
+		fixture.register([]);
+		const terminals = [
+			agyTerminal("t9", {
+				state: "finished",
+				status: null,
+				foreground: undefined,
+				labels: { "shepherd.session": "ws-agy-1" },
+			}),
+			agyTerminal("t4", {
+				status: { app: "antigravity", state: "idle", title: "b-agy-1" },
+			}),
+		];
+		const status = await runTool(
+			["check"],
+			{ status: true },
+			coreEnv(fixture, join(fixture.base, "root"), terminals).env,
+		);
+		expect(status.text).toContain(
+			"GONE      ws-agy-1 is listed (CURRENT.md:2) but not running; its terminal t9 has finished\n",
+		);
+		expect(status.text).toContain("live      b-agy-1");
+		const { json } = await query(
+			["sessions"],
+			coreEnv(fixture, fixture.a, terminals).env,
+		);
+		expect(json.drift).toEqual([]);
+	});
+
 	// AG31: a title is matched for an active line agy may stand on, so that line
 	// is the one its terminal is listed at; a label is matched by name alone.
 	test("lists a title named terminal at the line its title was matched for", async () => {

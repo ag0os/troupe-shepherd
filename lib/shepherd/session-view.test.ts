@@ -327,6 +327,28 @@ describe("sessionView", () => {
 		]);
 	});
 
+	// AG33: a name only another source shows is not taken for a Claude or Codex
+	// session whose own source could not be read.
+	test("a Claude or Codex name another source shows stays unchecked while its own source is unread", () => {
+		const result = view({
+			listed: [listed("forge-build-1"), listed("forge-cdx-1", { codex: true })],
+			running: ["forge-build-1", "forge-cdx-1"].map((name) => ({
+				...running(name),
+				harness: "antigravity" as const,
+			})),
+			sources: {
+				claude: { available: false, reason: "no registry" },
+				codex: { available: false, reason: "no index" },
+				antigravity: { available: true },
+			},
+		});
+		expect(result.ok).toEqual([]);
+		expect(result.unchecked.map(({ name, reason }) => [name, reason])).toEqual([
+			["forge-build-1", "no registry"],
+			["forge-cdx-1", "no index"],
+		]);
+	});
+
 	// AG21: a session known by its title counts toward an agy line and one with
 	// no harness, never toward a Claude, Codex or retired line.
 	test("a session named by its title is live on an agy line or one with no harness only", () => {
