@@ -1389,6 +1389,18 @@ describe("print mode (B-008, AC #3)", () => {
 		}
 	});
 
+	// `prepare` trusts Troupe to refuse a backend it knows and the declaration
+	// leaves out. Shepherd declares every one, so this reads a shorter copy.
+	test("Troupe refuses a backend it knows and a declaration leaves out", () => {
+		expect(() =>
+			parseCli(
+				{ ...spec(), backends: ["claude", "codex"] },
+				["--backend", "antigravity"],
+				{ cwd: root },
+			),
+		).toThrow(/antigravity.*\(declared: claude, codex\)$/);
+	});
+
 	test("--print with a prompt launches the backend in print mode with that prompt", async () => {
 		const { cwd } = build("plain");
 		const run = await execute(["--print", "status", "report"], cwd);
@@ -2161,6 +2173,58 @@ describe("the Antigravity backend", () => {
 			});
 	});
 
+	test("a preview refuses a name with exit 1, as on the other backends", async () => {
+		const { cwd } = build("plain");
+		for (const argv of [
+			agy("-n", "forge-1002"),
+			["--backend", "codex", "-n", "forge-1002"],
+			["-n", "invalid"],
+		])
+			expect(await preview(argv, cwd)).toMatchObject({ code: 1, text: "" });
+	});
+
+	// The rule is agy's alone: Codex gets a passthrough -n as typed.
+	test("a passthrough -n still reaches Codex", async () => {
+		const { cwd } = build("plain");
+		const run = await execute(
+			["--backend", "codex", "hi", "--", "-n", "forge-1002"],
+			cwd,
+		);
+		expect(run).toMatchObject({ code: 0, stderr: "" });
+		expect(run.records[0]?.argv.slice(-4)).toEqual([
+			"-n",
+			"forge-1002",
+			"--",
+			"hi",
+		]);
+	});
+
+	test("the suggested name is not checked against running sessions", () => {
+		const tree = makeTree({
+			"home/.claude/sessions/123.json": JSON.stringify({
+				pid: 123,
+				name: "workspace-1005",
+				cwd: "/elsewhere",
+				status: "running",
+			}),
+			"workspace/.shepherd/charter.md": "# Charter\n",
+		});
+		try {
+			const cwd = join(tree.root, "workspace");
+			const result = shepherd.prepare(
+				context("antigravity", cwd),
+				fakeToolEnv({
+					home: join(tree.root, "home"),
+					cwd,
+					alivePids: [123],
+				}),
+			);
+			expect(JSON.stringify(result)).toContain("suggested workspace-1005,");
+		} finally {
+			tree.cleanup();
+		}
+	});
+
 	test("a prompt that looks like a name flag launches", async () => {
 		const { cwd } = build("plain");
 		const run = await execute(agy("--", "--prompt-interactive", "-n"), cwd);
@@ -2198,9 +2262,9 @@ describe("the Antigravity backend", () => {
 			hostExtension(core, proofSeams(process.pid)),
 		]) {
 			// The same workspace and host do give Claude rules.
-			expect(settingsOf((await preview([], cwd, ext)).argv)).not.toEqual({
-				permissions: { allow: STATIC_RULES },
-			});
+			expect(
+				JSON.stringify(settingsOf((await preview([], cwd, ext)).argv)),
+			).toContain("Bash(shepherd tool software publish-check *)");
 			for (const [mode, prompt] of [
 				[[], "--prompt-interactive=hi"],
 				[["--print"], "--print=hi"],

@@ -409,12 +409,12 @@ The Claude child receives neither a framework-root variable nor an inherited pro
 
 What works: a new session, print mode, `--show-prompt`, `--model`, and a resume with any of agy's own flags after `--`.
 
-The launcher adds no permission or sandbox flag, rule or setting. Choose the mode yourself after `--`, for example `shepherd --backend antigravity -- --mode accept-edits`; whatever follows `--` reaches agy as typed.
+The launcher adds no permission or sandbox flag, rule or setting. Choose the mode yourself after `--`, for example `shepherd --backend antigravity -- --mode accept-edits`; whatever follows `--` reaches agy as typed, unless it gives the session a name (below) or repeats a `--model` given before `--`, which the launcher refuses.
 
 What does not work yet:
 
 - **The tools, inside agy's sandbox.** The sandbox agy puts around its shell refuses to run `shepherd` and `hc` (`operation not permitted`, seen on agy 1.6.4 for `shepherd` and on 1.6.1 for both). They run when the command bypasses the sandbox, which agy may ask you to approve, or when a flag you pass at launch lifts it. The prompt does not tell the session so.
-- **A name at launch.** agy has no flag for one, so `-n` and `--name` exit 2 on either side of `--`. The header suggests a name, which is not checked against running sessions; rename the session inside agy.
+- **A name at launch.** agy has no flag for one, so `-n` and `--name` are refused on either side of `--`: exit 2 at a launch, 1 under `--show-prompt`, as for the other backends' name errors. The header suggests a name, which is not checked against running sessions; rename the session inside agy.
 - **Caller identity.** `shepherd tool` does not recognize an agy session as its caller, so `query sessions` reports no Antigravity caller and `tool checkpoint --apply` needs `--session <name>`.
 - **Prompt text.** The modules and guides describe Claude and Codex only.
 

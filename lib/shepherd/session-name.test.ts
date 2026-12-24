@@ -87,6 +87,26 @@ describe("launchKind", () => {
 			expect(launchKind("antigravity", [token])).toBe("new");
 	});
 
+	// agy knows a flag by its whole name, in its own case.
+	test("a token that only resembles an agy flag is neither a resume nor a name", () => {
+		for (const token of [
+			"--x=--continue",
+			"x-c",
+			"-C",
+			"--Resume",
+			"--x=-n",
+			"x-n",
+			"-N",
+			"--Name=x",
+			"--names",
+			"--no-color",
+			"--no-server",
+		])
+			expect(naming({ backend: "antigravity", passthrough: [token] })).toEqual(
+				naming({ backend: "antigravity" }),
+			);
+	});
+
 	// Go's spellings of false. The last of several --continue and -c decides,
 	// and a conversation id resumes whatever they say. Claude's rule differs.
 	test("a false --continue is not a resume on agy", () => {
@@ -318,12 +338,18 @@ describe("sessionNameFor", () => {
 	});
 
 	test("agy suggests a name and refuses one from either side of the separator", () => {
-		expect(naming({ backend: "antigravity" })).toEqual({
-			kind: "new",
-			headerLines: [
-				"- Session name: not set (agy takes no name at launch: rename the session inside agy, suggested forge-1005, then record the name the host reports)",
-			],
-		});
+		for (const [taken, suggested] of [
+			[[], "forge-1005"],
+			[["forge-1005"], "forge-1005b"],
+		] as const)
+			expect(
+				naming({ backend: "antigravity", takenNames: new Set(taken) }),
+			).toEqual({
+				kind: "new",
+				headerLines: [
+					`- Session name: not set (agy takes no name at launch: rename the session inside agy, suggested ${suggested}, then record the name the host reports)`,
+				],
+			});
 		for (const [requestedName, passthrough] of [
 			["forge-1005", []],
 			["", []],
