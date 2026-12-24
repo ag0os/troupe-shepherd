@@ -2121,6 +2121,16 @@ describe("the Antigravity backend", () => {
 			});
 	});
 
+	test("a prompt that looks like a name flag launches", async () => {
+		const { cwd } = build("plain");
+		const run = await execute(agy("--", "--prompt-interactive", "-n"), cwd);
+		expect(run).toMatchObject({ code: 0, stderr: "" });
+		expect(run.records[0]?.argv.slice(-2)).toEqual([
+			"--prompt-interactive",
+			"-n",
+		]);
+	});
+
 	test("a resume and print mode carry no Session name line", async () => {
 		const { cwd } = build("plain");
 		for (const argv of [

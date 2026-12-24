@@ -87,6 +87,56 @@ describe("launchKind", () => {
 			expect(launchKind("antigravity", [token])).toBe("new");
 	});
 
+	// The flags of `agy --help` 1.6.4: one that takes a value takes the next
+	// token whatever it looks like, `--` included; a boolean one takes none.
+	test("on agy the token after a value flag is its value, not a flag", () => {
+		for (const flag of [
+			"--add-dir",
+			"--agent",
+			"--effort",
+			"--hub-port",
+			"-i",
+			"--input-format",
+			"--json-schema",
+			"--log-file",
+			"--mode",
+			"--model",
+			"-model",
+			"--output-format",
+			"-p",
+			"--print",
+			"--print-timeout",
+			"--project",
+			"--prompt",
+			"--prompt-interactive",
+			"--settings",
+		]) {
+			expect(launchKind("antigravity", [flag, "-c"])).toBe("new");
+			expect(launchKind("antigravity", [flag, "x", "-c"])).toBe("resume");
+			expect(launchKind("antigravity", [`${flag}=x`, "-c"])).toBe("resume");
+			expect(launchKind("antigravity", [flag, "--", "-c"])).toBe("resume");
+			expect(
+				naming({ backend: "antigravity", passthrough: [flag, "-n"] }).error,
+			).toBeUndefined();
+		}
+		for (const flag of [
+			"--dangerously-skip-permissions",
+			"--disable-slash-commands",
+			"--hub",
+			"--new-project",
+			"--no-server",
+			"--remote-agent",
+			"--remote-control",
+			"--sandbox",
+			"--server",
+		])
+			expect(launchKind("antigravity", [flag, "-c"])).toBe("resume");
+		for (const flag of ["--conversation", "--resume", "-r"])
+			expect(
+				naming({ backend: "antigravity", passthrough: [flag, "-n"] }),
+			).toEqual({ kind: "resume", headerLines: [] });
+	});
+
 	test("stops every scan at the passthrough's own separator", () => {
 		expect(launchKind("claude", ["--", "--resume", "notes"])).toBe("new");
 		expect(launchKind("codex", ["--", "resume"])).toBe("new");

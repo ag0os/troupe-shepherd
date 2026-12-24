@@ -1,5 +1,6 @@
 import { basename } from "node:path";
 import type { AgentMode, Backend } from "troupe";
+import { agyFlags } from "./agy-flags";
 
 export type LaunchKind = "new" | "resume";
 
@@ -31,9 +32,7 @@ const CLAUDE_RESUME = new Set([
 	"--from-pr",
 	"--teleport",
 ]);
-/** agy reads its flags as Go does: one dash or two, `=value` or a space. */
-const AGY_RESUME = /^--?(conversation|resume|r|continue|c)(=|$)/;
-const AGY_NAME = /^--?(name|n)(=|$)/;
+const AGY_RESUME = new Set(["conversation", "resume", "r", "continue", "c"]);
 
 /** Backend options before the passthrough's own `--`. */
 function backendOptions(passthrough: readonly string[]): readonly string[] {
@@ -53,14 +52,16 @@ export function launchKind(
 	backend: Backend,
 	passthrough: readonly string[],
 ): LaunchKind {
+	if (backend === "antigravity") {
+		return agyFlags(passthrough).some(({ name }) => AGY_RESUME.has(name))
+			? "resume"
+			: "new";
+	}
 	const options = backendOptions(passthrough);
 	if (backend === "codex") {
 		return options.includes("resume") || options.includes("fork")
 			? "resume"
 			: "new";
-	}
-	if (backend === "antigravity") {
-		return options.some((token) => AGY_RESUME.test(token)) ? "resume" : "new";
 	}
 	return options.some(isClaudeResume) ? "resume" : "new";
 }
@@ -142,8 +143,8 @@ export function sessionNameFor(options: SessionNameOptions): SessionNameResult {
 	const agyName =
 		options.backend === "antigravity" &&
 		(Boolean(options.requestedName) ||
-			backendOptions(options.passthrough).some((token) =>
-				AGY_NAME.test(token),
+			agyFlags(options.passthrough).some(({ name }) =>
+				["name", "n"].includes(name),
 			));
 
 	if (
