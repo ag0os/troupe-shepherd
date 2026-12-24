@@ -784,6 +784,40 @@ describe("herdr-core source", () => {
 		expect(JSON.stringify(core)).not.toContain("Reply ready");
 	});
 
+	// AG14: A Codex or Claude terminal's title never names it, whatever its shape.
+	test("a title shaped as a session name does not name a Codex or Claude terminal", async () => {
+		const home = fixture({ ".claude/sessions/.keep": "" });
+		const { toolEnv } = coreCase(
+			home,
+			["codex", "claude-code"].map((app, index) =>
+				terminal(`t7${index}`, {
+					status: { app, state: "idle", title: "ws-1013" },
+				}),
+			),
+		);
+		const { core, sessions } = await runningSessions(toolEnv, config());
+		expect(sessions.map(({ name }) => name)).toEqual(["codex t70 (unnamed)"]);
+		expect(core.terminals.map((entry) => "title" in entry)).toEqual([
+			false,
+			false,
+		]);
+	});
+
+	// AG15: A labelled agy terminal goes by its label even when its title is
+	// another valid session name, and carries no `title`.
+	test("an agy terminal's label wins over a title shaped as a session name", async () => {
+		const home = fixture({ ".claude/sessions/.keep": "" });
+		const { toolEnv } = coreCase(home, [
+			agyTerminal("t7a", {
+				labels: { "shepherd.session": "ws-agy-1" },
+				status: { app: "antigravity", state: "idle", title: "ws-agy-2" },
+			}),
+		]);
+		const { core, sessions } = await runningSessions(toolEnv, config());
+		expect(sessions.map(({ name }) => name)).toEqual(["ws-agy-1"]);
+		expect(core.terminals.map((entry) => "title" in entry)).toEqual([false]);
+	});
+
 	test("names the registry entry whose pid is the terminal's program or its foreground", async () => {
 		const home = fixture({
 			".claude/sessions/4301.json": JSON.stringify({
