@@ -87,6 +87,24 @@ describe("launchKind", () => {
 			expect(launchKind("antigravity", [token])).toBe("new");
 	});
 
+	// Go's spellings of false. The last of several --continue and -c decides,
+	// and a conversation id resumes whatever they say. Claude's rule differs.
+	test("a false --continue is not a resume on agy", () => {
+		for (const value of ["false", "0", "f", "F", "FALSE", "False"])
+			for (const flag of ["--continue", "-continue", "-c"])
+				expect(launchKind("antigravity", [`${flag}=${value}`])).toBe("new");
+		for (const passthrough of [
+			["--continue=true"],
+			["-c=1"],
+			["--continue=false", "-c"],
+			["--continue=false", "--conversation", "id"],
+			["--conversation", "false"],
+		])
+			expect(launchKind("antigravity", passthrough)).toBe("resume");
+		expect(launchKind("antigravity", ["-c", "--continue=false"])).toBe("new");
+		expect(launchKind("claude", ["--continue=false"])).toBe("resume");
+	});
+
 	// The flags of `agy --help` 1.6.4: one that takes a value takes the next
 	// token whatever it looks like, `--` included; a boolean one takes none.
 	test("on agy the token after a value flag is its value, not a flag", () => {

@@ -32,7 +32,8 @@ const CLAUDE_RESUME = new Set([
 	"--from-pr",
 	"--teleport",
 ]);
-const AGY_RESUME = new Set(["conversation", "resume", "r", "continue", "c"]);
+/** What Go's flag parser reads as false. */
+const GO_FALSE = new Set(["0", "f", "F", "false", "FALSE", "False"]);
 
 /** Backend options before the passthrough's own `--`. */
 function backendOptions(passthrough: readonly string[]): readonly string[] {
@@ -53,7 +54,11 @@ export function launchKind(
 	passthrough: readonly string[],
 ): LaunchKind {
 	if (backend === "antigravity") {
-		return agyFlags(passthrough).some(({ name }) => AGY_RESUME.has(name))
+		const flags = agyFlags(passthrough);
+		const last = flags.findLast(({ name }) => ["continue", "c"].includes(name));
+		const continues = last !== undefined && !GO_FALSE.has(last.value ?? "");
+		return continues ||
+			flags.some(({ name }) => ["conversation", "resume", "r"].includes(name))
 			? "resume"
 			: "new";
 	}
