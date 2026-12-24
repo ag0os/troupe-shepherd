@@ -31,6 +31,9 @@ const CLAUDE_RESUME = new Set([
 	"--from-pr",
 	"--teleport",
 ]);
+/** agy reads its flags as Go does: one dash or two, `=value` or a space. */
+const AGY_RESUME = /^--?(conversation|resume|r|continue|c)(=|$)/;
+const AGY_NAME = /^--?(name|n)(=|$)/;
 
 /** Backend options before the passthrough's own `--`. */
 function backendOptions(passthrough: readonly string[]): readonly string[] {
@@ -55,6 +58,9 @@ export function launchKind(
 		return options.includes("resume") || options.includes("fork")
 			? "resume"
 			: "new";
+	}
+	if (backend === "antigravity") {
+		return options.some((token) => AGY_RESUME.test(token)) ? "resume" : "new";
 	}
 	return options.some(isClaudeResume) ? "resume" : "new";
 }
@@ -133,10 +139,16 @@ export function sessionNameFor(options: SessionNameOptions): SessionNameResult {
 		options.backend === "claude"
 			? claudePassthroughName(options.passthrough)
 			: undefined;
+	const agyName =
+		options.backend === "antigravity" &&
+		(Boolean(options.requestedName) ||
+			backendOptions(options.passthrough).some((token) =>
+				AGY_NAME.test(token),
+			));
 
 	if (
 		kind === "resume" &&
-		(options.requestedName || passthroughName !== undefined)
+		(options.requestedName || passthroughName !== undefined || agyName)
 	) {
 		return {
 			kind,
@@ -151,6 +163,14 @@ export function sessionNameFor(options: SessionNameOptions): SessionNameResult {
 			headerLines: [],
 			error:
 				"Codex takes no session name at launch; start the session and name it with its rename dialog",
+		};
+	}
+	if (agyName) {
+		return {
+			kind,
+			headerLines: [],
+			error:
+				"agy takes no session name at launch; start the session and rename it inside agy",
 		};
 	}
 	if (options.requestedName && passthroughName !== undefined) {
@@ -199,6 +219,14 @@ export function sessionNameFor(options: SessionNameOptions): SessionNameResult {
 			kind,
 			headerLines: [
 				`- Session name: not set (Codex takes no name at launch: name it with its rename dialog, suggested ${name}, then record the name the host reports)`,
+			],
+		};
+	}
+	if (options.backend === "antigravity") {
+		return {
+			kind,
+			headerLines: [
+				`- Session name: not set (agy takes no name at launch: rename the session inside agy, suggested ${name}, then record the name the host reports)`,
 			],
 		};
 	}

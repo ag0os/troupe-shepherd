@@ -223,6 +223,9 @@ Frontmatter errors are `module-schema` and `module-name`, as for any module.
   elsewhere, is stopped by the sandbox and escalates. To prompt instead, add a `decision = "prompt"` rule for the
   command in `~/.codex/rules/` or `<repo>/.codex/rules/` by hand; Shepherd never writes those files. This is inferred
   from Codex's sandbox model and has not been observed in a session.
+- **Antigravity.** The launcher writes no rule and passes no permission flag. agy's sandbox refuses to run `shepherd`
+  at all unless the command bypasses it or a flag you pass at launch lifts it
+  ([SHEPHERD.md](SHEPHERD.md#antigravity)).
 
 ## The mail example
 

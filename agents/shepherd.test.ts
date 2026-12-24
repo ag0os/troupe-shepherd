@@ -338,14 +338,14 @@ function context(
 }
 
 describe("declaration paired with its extension (D-001, D-015, AC #7)", () => {
-	test("shepherd is a dual-backend declaration whose same-stem .ts is its prepare extension", () => {
+	test("shepherd declares three backends, Claude first, and its same-stem .ts is its prepare extension", () => {
 		expect(agent.file).toBe(SOURCE);
 		expect(agent.spec.id).toBe("shepherd");
 		expect(agent.extension).toEqual({
 			file: EXTENSION_FILE,
 			exports: ["prepare", "dispatch"],
 		});
-		expect(agent.spec.backends).toEqual(["claude", "codex"]);
+		expect(agent.spec.backends).toEqual(["claude", "codex", "antigravity"]);
 		expect(agent.spec.promptMode).toBe("append");
 		expect(agent.spec.mode).toBe("interactive");
 		// Composition is all runtime, so the joins match the legacy launcher's.
@@ -1380,13 +1380,12 @@ describe("print mode (B-008, AC #3)", () => {
 		}
 	});
 
-	// Troupe knows antigravity; Shepherd does not declare it.
-	test("a backend other than claude and codex is refused before any launch", async () => {
+	test("a backend Shepherd does not declare is refused before any launch", async () => {
 		const { cwd } = build("plain");
-		for (const backend of ["antigravity", "nope"]) {
+		for (const backend of ["agy", "nope"]) {
 			await expect(
 				execute(["--backend", backend, "--print", "hi"], cwd),
-			).rejects.toThrow(/\(declared: claude, codex\)$/);
+			).rejects.toThrow(/\(declared: claude, codex, antigravity\)$/);
 		}
 	});
 
@@ -2035,6 +2034,146 @@ describe("the whole argv and header of a launch", () => {
 					`- Codex home: ${join(root, "home", ".codex")} (Codex default)`,
 				]),
 			);
+		}
+	});
+});
+
+/** The arguments Troupe's adapter puts before the passthrough on Antigravity. */
+const agyArgv = (overlay: string) => [
+	"--add-dir",
+	overlay,
+	"--agent",
+	"troupe-shepherd",
+];
+
+describe("the Antigravity backend", () => {
+	const agy = (...argv: string[]) => ["--backend", "antigravity", ...argv];
+
+	// Only header lines may differ between backends: the layers are the same
+	// text, and the fake agy records the agent file the prompt travels in.
+	test("a launch delivers the Claude launch's layers with a header of its own", async () => {
+		const { cwd } = build("nested-inherited");
+		const run = await execute(agy("hi"), cwd);
+		expect(run).toMatchObject({ code: 0, stdout: "", stderr: "" });
+		const [record] = run.records;
+		expect(record?.name).toBe("agy");
+		expect(record?.cwd).toBe(cwd);
+		const { systemPrompt } = await preview(agy(), cwd);
+		expect(
+			record?.overlayFiles?.[".agents/agents/troupe-shepherd.md"]?.content,
+		).toEndWith(`\n---\n${systemPrompt}\n`);
+
+		const claude = (await preview([], cwd)).systemPrompt;
+		const parts = systemPrompt.split(PROMPT_SEPARATOR);
+		const claudeParts = claude.split(PROMPT_SEPARATOR);
+		expect(parts.slice(0, -1)).toEqual(claudeParts.slice(0, -1));
+		expect(parts.at(-1)).toBe(
+			(claudeParts.at(-1) ?? "")
+				.replace("- Backend: claude-cli", "- Backend: antigravity-cli")
+				.replace(
+					/^- Session name: .*$/m,
+					"- Session name: not set (agy takes no name at launch: rename the session inside agy, suggested child-1002, then record the name the host reports)",
+				),
+		);
+	});
+
+	// The family of a model wins over the backend, as on Claude and Codex, so
+	// only a model without a family takes the default.
+	test("the ceiling is the default one unless the model has a family or an entry", async () => {
+		const { cwd } = build("plain");
+		const ceiling = async (...args: string[]) =>
+			/^- Model: (.*?)% of context window/m.exec(
+				(await preview(agy(...args), cwd)).systemPrompt,
+			)?.[1];
+		expect(await ceiling()).toBe(
+			"backend default (unknown); handoff ceiling: 45",
+		);
+		expect(await ceiling("--", "--conversation", "x")).toBe(
+			"saved conversation (unknown); handoff ceiling: 45",
+		);
+		write(
+			join(cwd, ".shepherd/config.json"),
+			JSON.stringify({ handoffCeilings: { default: 52, "gemini-x": 61 } }),
+		);
+		for (const [args, expected] of [
+			[["--model", "gemini-y"], "gemini-y; handoff ceiling: 52"],
+			[["--", "--model=gemini-y"], "gemini-y; handoff ceiling: 52"],
+			[["--model", "gemini-x"], "gemini-x; handoff ceiling: 61"],
+			[["--model", "gpt-y"], "gpt-y; handoff ceiling: 80"],
+		] as const)
+			expect(await ceiling(...args)).toBe(expected);
+	});
+
+	test("a name exits 2 before any launch, on either side of the separator", async () => {
+		const { cwd } = build("plain");
+		for (const argv of [
+			["-n", "forge-1002"],
+			["--print", "hi", "-n", "forge-1002"],
+			["--", "-n", "forge-1002"],
+			["--", "--name=forge-1002"],
+		])
+			expect(await execute(agy(...argv), cwd)).toEqual({
+				code: 2,
+				stdout: "",
+				stderr:
+					"agy takes no session name at launch; start the session and rename it inside agy\n",
+				records: [],
+			});
+	});
+
+	test("a resume and print mode carry no Session name line", async () => {
+		const { cwd } = build("plain");
+		for (const argv of [
+			["--", "--conversation", "x"],
+			["--", "-c"],
+			["--print", "summary"],
+		]) {
+			const envelope = await preview(agy(...argv), cwd);
+			expect(envelope).toMatchObject({ code: 0, stderr: "" });
+			expect(envelope.systemPrompt).not.toContain("- Session name:");
+		}
+	});
+
+	// The owner chooses the permission mode at launch: the launcher adds no
+	// flag, rule or setting on agy, not even where Claude gets rules (an
+	// enclosing workspace, a core terminal, a package with read tools).
+	test("the launcher adds no permission or sandbox flag and passes the rest through as typed", async () => {
+		const base = join(root, `agy-${counter++}`);
+		write(join(base, ".shepherd/charter.md"), "# Parent\n");
+		write(join(base, "ws/.shepherd/charter.md"), "# Ws\n\nModules: software\n");
+		const cwd = join(base, "ws");
+		const core = { HC_TERMINAL_ID: "t7", HC_TERMINAL_SOCKET: socketPath() };
+		for (const ext of [
+			hostExtension({}, refuseSeams()),
+			hostExtension(core, proofSeams(process.pid)),
+		]) {
+			// The same workspace and host do give Claude rules.
+			expect(settingsOf((await preview([], cwd, ext)).argv)).not.toEqual({
+				permissions: { allow: STATIC_RULES },
+			});
+			for (const [mode, prompt] of [
+				[[], "--prompt-interactive=hi"],
+				[["--print"], "--print=hi"],
+			] as const)
+				for (const tail of [
+					[],
+					["--dangerously-skip-permissions"],
+					["--sandbox", "--mode", "plan"],
+					["--conversation", "x"],
+				]) {
+					const run = await execute(
+						agy(...mode, "hi", "--", ...tail),
+						cwd,
+						{},
+						ext,
+					);
+					expect({ code: run.code, stderr: run.stderr }).toEqual({
+						code: 0,
+						stderr: "",
+					});
+					const argv = run.records[0]?.argv ?? [];
+					expect(argv).toEqual([...agyArgv(argv[1] ?? ""), ...tail, prompt]);
+				}
 		}
 	});
 });
@@ -3572,4 +3711,5 @@ const RESUMES = [
 	["--", "--resume", "x", "--fork-session"],
 	["--backend", "codex", "--", "resume", "id"],
 	["--backend", "codex", "--", "fork", "id"],
+	["--backend", "antigravity", "--", "--conversation", "x"],
 ];

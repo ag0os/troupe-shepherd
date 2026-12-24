@@ -60,9 +60,40 @@ describe("launchKind", () => {
 		expect(launchKind("codex", ["-c"])).toBe("new");
 	});
 
+	// agy reads its flags as Go does: one dash or two, the value after a space
+	// or an equals sign.
+	test("recognizes every agy resume spelling", () => {
+		for (const token of [
+			"--conversation",
+			"--conversation=id",
+			"-conversation=id",
+			"--resume",
+			"--resume=id",
+			"-r",
+			"-r=id",
+			"--continue",
+			"-continue",
+			"-c",
+		])
+			expect(launchKind("antigravity", [token])).toBe("resume");
+		for (const token of [
+			"resume",
+			"id",
+			"--conversations",
+			"--from-pr",
+			"--teleport",
+			"--mode",
+		])
+			expect(launchKind("antigravity", [token])).toBe("new");
+	});
+
 	test("stops every scan at the passthrough's own separator", () => {
 		expect(launchKind("claude", ["--", "--resume", "notes"])).toBe("new");
 		expect(launchKind("codex", ["--", "resume"])).toBe("new");
+		expect(launchKind("antigravity", ["--", "--resume", "x"])).toBe("new");
+		expect(
+			naming({ backend: "antigravity", passthrough: ["--", "-n", "x"] }).error,
+		).toBeUndefined();
 		expect(naming({ passthrough: ["--", "-n", "tail-name"] })).toMatchObject({
 			sessionName: "forge-1005",
 		});
@@ -139,6 +170,8 @@ describe("sessionNameFor", () => {
 			["codex", ["resume"]],
 			["codex", ["resume", "id"]],
 			["codex", ["fork", "id"]],
+			["antigravity", ["--conversation", "id"]],
+			["antigravity", ["--continue"]],
 		] as const) {
 			expect(naming({ backend, passthrough: [...passthrough] })).toEqual({
 				kind: "resume",
@@ -156,7 +189,7 @@ describe("sessionNameFor", () => {
 				error:
 					"a resumed session keeps its name; rename it from inside the session",
 			});
-			if (backend === "claude") {
+			if (backend !== "codex") {
 				expect(
 					naming({ backend, passthrough: [...passthrough, "-n", "forge-1005"] })
 						.error,
@@ -214,6 +247,36 @@ describe("sessionNameFor", () => {
 		).toBe(
 			"Codex takes no session name at launch; start the session and name it with its rename dialog",
 		);
+	});
+
+	test("agy suggests a name and refuses one from either side of the separator", () => {
+		expect(naming({ backend: "antigravity" })).toEqual({
+			kind: "new",
+			headerLines: [
+				"- Session name: not set (agy takes no name at launch: rename the session inside agy, suggested forge-1005, then record the name the host reports)",
+			],
+		});
+		for (const [requestedName, passthrough] of [
+			["forge-1005", []],
+			[undefined, ["-n", "forge-1005"]],
+			[undefined, ["-n"]],
+			[undefined, ["--name=forge-1005"]],
+			[undefined, ["-name", "forge-1005"]],
+		] as const)
+			for (const mode of ["interactive", "print"] as const)
+				expect(
+					naming({
+						backend: "antigravity",
+						mode,
+						requestedName,
+						passthrough: [...passthrough],
+					}),
+				).toEqual({
+					kind: "new",
+					headerLines: [],
+					error:
+						"agy takes no session name at launch; start the session and rename it inside agy",
+				});
 	});
 
 	test("print mode sets no name and adds no header line", () => {

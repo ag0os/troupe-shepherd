@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import type { Backend } from "troupe";
 import type { Config } from "./config";
 import type { LaunchKind } from "./session-name";
 import type { ToolEnv } from "./sessions";
@@ -21,7 +22,7 @@ function backendOptions(passthrough: readonly string[]): readonly string[] {
 /** Model flags, then the last Codex model assignment, before the separator. */
 export function passthroughModelToken(
 	passthrough: readonly string[],
-	backend: "claude" | "codex" = "codex",
+	backend: Backend = "codex",
 ): string | undefined {
 	const options = backendOptions(passthrough);
 	return (
@@ -44,7 +45,7 @@ export function passthroughModelToken(
 /** Model flags take precedence over Codex configuration assignments. */
 export function passthroughModelValue(
 	passthrough: readonly string[],
-	backend: "claude" | "codex",
+	backend: Backend,
 ): string | undefined {
 	const token = passthroughModelToken(passthrough, backend);
 	const value = token?.startsWith("model=")
