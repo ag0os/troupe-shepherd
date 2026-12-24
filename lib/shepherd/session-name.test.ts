@@ -326,6 +326,7 @@ describe("sessionNameFor", () => {
 		});
 		for (const [requestedName, passthrough] of [
 			["forge-1005", []],
+			["", []],
 			[undefined, ["-n", "forge-1005"]],
 			[undefined, ["-n"]],
 			[undefined, ["--name=forge-1005"]],

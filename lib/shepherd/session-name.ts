@@ -147,7 +147,7 @@ export function sessionNameFor(options: SessionNameOptions): SessionNameResult {
 			: undefined;
 	const agyName =
 		options.backend === "antigravity" &&
-		(Boolean(options.requestedName) ||
+		(options.requestedName !== undefined ||
 			agyFlags(options.passthrough).some(({ name }) =>
 				["name", "n"].includes(name),
 			));

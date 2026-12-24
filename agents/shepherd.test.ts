@@ -2146,6 +2146,8 @@ describe("the Antigravity backend", () => {
 		const { cwd } = build("plain");
 		for (const argv of [
 			["-n", "forge-1002"],
+			["-n", ""],
+			["--name="],
 			["--print", "hi", "-n", "forge-1002"],
 			["--", "-n", "forge-1002"],
 			["--", "--name=forge-1002"],
