@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import type { Backend } from "troupe";
+import { agyFlags } from "./agy-flags";
 import type { Config } from "./config";
 import type { LaunchKind } from "./session-name";
 import type { ToolEnv } from "./sessions";
@@ -19,11 +20,17 @@ function backendOptions(passthrough: readonly string[]): readonly string[] {
 	return end === -1 ? passthrough : passthrough.slice(0, end);
 }
 
+/** The model flag agy obeys: the last one, an empty one included. */
+function agyModelFlag(passthrough: readonly string[]) {
+	return agyFlags(passthrough).findLast(({ name }) => name === "model");
+}
+
 /** Model flags, then the last Codex model assignment, before the separator. */
 export function passthroughModelToken(
 	passthrough: readonly string[],
 	backend: Backend = "codex",
 ): string | undefined {
+	if (backend === "antigravity") return agyModelFlag(passthrough)?.token;
 	const options = backendOptions(passthrough);
 	return (
 		options.find(
@@ -47,6 +54,8 @@ export function passthroughModelValue(
 	passthrough: readonly string[],
 	backend: Backend,
 ): string | undefined {
+	if (backend === "antigravity")
+		return agyModelFlag(passthrough)?.value || undefined;
 	const token = passthroughModelToken(passthrough, backend);
 	const value = token?.startsWith("model=")
 		? token.slice("model=".length).replace(/^"(.*)"$/, "$1")

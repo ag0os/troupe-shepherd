@@ -2100,8 +2100,46 @@ describe("the Antigravity backend", () => {
 			[["--", "--model=gemini-y"], "gemini-y; handoff ceiling: 52"],
 			[["--model", "gemini-x"], "gemini-x; handoff ceiling: 61"],
 			[["--model", "gpt-y"], "gpt-y; handoff ceiling: 80"],
+			// One dash or two; the last of several, as agy's parser takes it.
+			[["--", "-model", "gpt-y"], "gpt-y; handoff ceiling: 80"],
+			[["--", "-model=gpt-y"], "gpt-y; handoff ceiling: 80"],
+			[
+				["--", "--model", "gemini-x", "-model=gpt-y"],
+				"gpt-y; handoff ceiling: 80",
+			],
+			[
+				["--", "--model=gpt-y", "--model="],
+				"backend default (unknown); handoff ceiling: 52",
+			],
+			// Another flag's value, a flag agy lacks and Codex's assignment
+			// name no model.
+			[
+				["--", "-i", "--model=gpt-y"],
+				"backend default (unknown); handoff ceiling: 52",
+			],
+			[["--", "-m", "gpt-y"], "backend default (unknown); handoff ceiling: 52"],
+			[
+				["--", "-c", "model=gpt-y"],
+				"saved conversation (unknown); handoff ceiling: 52",
+			],
 		] as const)
 			expect(await ceiling(...args)).toBe(expected);
+	});
+
+	test("a model on both sides of the separator exits 2 before any launch", async () => {
+		const { cwd } = build("plain");
+		for (const [tail, token] of [
+			[["--model", "b"], "--model"],
+			[["-model", "b"], "-model"],
+			[["-model=b"], "-model=b"],
+			[["--model="], "--model="],
+		] as const)
+			expect(await execute(agy("--model", "a", "--", ...tail), cwd)).toEqual({
+				code: 2,
+				stdout: "",
+				stderr: `model given twice: --model and ${token} after --\n`,
+				records: [],
+			});
 	});
 
 	test("a name exits 2 before any launch, on either side of the separator", async () => {
