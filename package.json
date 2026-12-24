@@ -17,7 +17,7 @@
 		"prepare": "husky"
 	},
 	"dependencies": {
-		"troupe": "git+https://github.com/ag0os/troupe.git#a8c7911215974fcf2498d739981bbbfa6a047286",
+		"troupe": "git+https://github.com/ag0os/troupe.git#bc4f9a7d3a13e8e0e6f9d48b5a23470c203564a8",
 		"yaml": "^2",
 		"zod": "4.6.5"
 	},

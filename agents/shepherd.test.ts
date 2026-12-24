@@ -1380,6 +1380,16 @@ describe("print mode (B-008, AC #3)", () => {
 		}
 	});
 
+	// Troupe knows antigravity; Shepherd does not declare it.
+	test("a backend other than claude and codex is refused before any launch", async () => {
+		const { cwd } = build("plain");
+		for (const backend of ["antigravity", "nope"]) {
+			await expect(
+				execute(["--backend", backend, "--print", "hi"], cwd),
+			).rejects.toThrow(/\(declared: claude, codex\)$/);
+		}
+	});
+
 	test("--print with a prompt launches the backend in print mode with that prompt", async () => {
 		const { cwd } = build("plain");
 		const run = await execute(["--print", "status", "report"], cwd);

@@ -330,6 +330,11 @@ export function prepare(
 			},
 		};
 	}
+	// Troupe refuses an undeclared backend before prepare; this narrows its type.
+	const { backend } = ctx;
+	if (backend !== "claude" && backend !== "codex") {
+		throw new Error(`shepherd does not support backend "${backend}"`);
+	}
 	const claude = ctx.backend === "claude" ? claudeSessions(toolEnv) : undefined;
 	const takenNames =
 		claude?.available === true
@@ -355,7 +360,7 @@ export function prepare(
 		};
 	}
 	const passthrough = ctx.passthrough;
-	const passthroughModel = passthroughModelToken(passthrough, ctx.backend);
+	const passthroughModel = passthroughModelToken(passthrough, backend);
 	if (ctx.modelFromFlag && passthroughModel) {
 		return {
 			exit: {
@@ -380,17 +385,17 @@ export function prepare(
 			exit: { message: `${defaults.error}\n`, code: 2, stream: "stderr" },
 		};
 	}
-	const tailModel = passthroughModelValue(passthrough, ctx.backend);
+	const tailModel = passthroughModelValue(passthrough, backend);
 	const model = ctx.modelFromFlag
 		? ctx.model
 		: (tailModel ?? defaults?.model ?? ctx.model);
 	const launch = (host: Host): PrepareResult => {
 		const { fragments: systemPromptFragments, packages } = composeSession(
 			ctx.cwd,
-			BACKEND_LABELS[ctx.backend],
+			BACKEND_LABELS[backend],
 			enclosing,
 			[
-				modelHeaderLine(config, ctx.backend, model, naming.kind !== "new"),
+				modelHeaderLine(config, backend, model, naming.kind !== "new"),
 				...naming.headerLines,
 				...(defaults?.headerLine ? [defaults.headerLine] : []),
 				terminalHostLine(host),
