@@ -5,6 +5,7 @@ import { assessCheckpoint, coveredPaths, hashPaths } from "./checkpoint";
 import type { CoreReply } from "./core-socket";
 import type { ToolEnv } from "./sessions";
 import {
+	agyTerminal,
 	fakeToolEnv,
 	jsonCommandResult,
 	type MakeTreeOptions,
@@ -1722,6 +1723,256 @@ describe("tool query sessions on herdr-core", () => {
 		});
 	});
 
+	// AG7: the query shows an agy terminal's harness, matches its line by label
+	// or title, and finds no drift in a live one.
+	test("shows agy terminals with their harness, matched to their listed lines", async () => {
+		const fixture = sessionsTree({
+			"root/a/.shepherd/CURRENT.md":
+				"## Live sessions\n- ws-agy-1: Antigravity, Gemini Hydrogen\n- ws-agy-2: agy\n",
+		});
+		fixture.register([{ pid: 301, name: "b-1013", cwd: fixture.b }]);
+		const { env } = coreEnv(
+			fixture,
+			fixture.a,
+			[
+				agyTerminal("t9", {
+					cwd: fixture.a,
+					labels: { "shepherd.session": "ws-agy-1" },
+				}),
+				agyTerminal("t1b", {
+					cwd: "/elsewhere",
+					status: { app: "antigravity", state: "done", title: "ws-agy-2" },
+				}),
+				agyTerminal("t1c", { cwd: fixture.a }),
+			],
+			{ alive: [301] },
+		);
+		const { text } = await runTool(["query", "sessions"], {}, env);
+		expect(text).toContain(
+			[
+				"listed ws-agy-1 (antigravity)  CURRENT.md:2",
+				"listed ws-agy-2 (antigravity)  CURRENT.md:3",
+				`core antigravity ws-agy-1 t9 idle ${fixture.a}  (listed, prefix)`,
+				"core antigravity ws-agy-2 t1b done /elsewhere  (listed, prefix)",
+				`core antigravity (unnamed) t1c idle ${fixture.a}  (unlisted, no prefix)`,
+				"claude registry: 0 sessions",
+			].join("\n"),
+		);
+		const { json } = await query(["sessions"], env);
+		expect(json.drift).toEqual([]);
+		expect(
+			json.listed.map((entry: { antigravity?: true }) => entry.antigravity),
+		).toEqual([true, true]);
+	});
+
+	// AG13: `query sessions` gives `session-gone` for a listed agy session only
+	// when core shows its end.
+	test("gives an agy line session-gone only when core shows its end", async () => {
+		const fixture = sessionsTree({
+			"root/a/.shepherd/CURRENT.md":
+				"## Live sessions\n- ws-agy-1: agy\n- ws-agy-9: agy\n",
+		});
+		fixture.register([{ pid: 301, name: "b-1013", cwd: fixture.b }]);
+		const labels = { "shepherd.session": "ws-agy-1" };
+		const ended = agyTerminal("t9", {
+			state: "finished",
+			status: null,
+			foreground: undefined,
+			labels,
+		});
+		const onCore = (terminals: unknown[]) =>
+			coreEnv(fixture, fixture.a, terminals, { alive: [301] }).env;
+		const offCore = (env: Record<string, string>) =>
+			fixture.env(fixture.a, {
+				alivePids: [301],
+				env: { XDG_CONFIG_HOME: join(fixture.base, "xdg"), ...env },
+				runCommand: async () => jsonCommandResult({ result: { agents: [] } }),
+			});
+		const resumed = agyTerminal("t1b", {
+			status: { app: "antigravity", state: "idle", title: "ws-agy-1" },
+		});
+		const unnamed = agyTerminal("t1c");
+		const other = agyTerminal("t1d", {
+			status: { app: "antigravity", state: "idle", title: "ws-agy-9" },
+		});
+		for (const [where, env, host, gone] of [
+			["TUI", offCore({ TERM_PROGRAM: "herdr", HERDR_ENV: "1" }), "tui", []],
+			["no host", offCore({}), "none", []],
+			["no terminal", onCore([]), "core", []],
+			["live", onCore([agyTerminal("t9", { labels })]), "core", []],
+			["ended, resumed", onCore([ended, resumed]), "core", []],
+			["ended, one unnamed", onCore([ended, unnamed]), "core", []],
+			["ended", onCore([ended]), "core", [["session-gone", "ws-agy-1"]]],
+			[
+				"ended, another named by title",
+				onCore([ended, other]),
+				"core",
+				[["session-gone", "ws-agy-1"]],
+			],
+		] as const) {
+			const { json } = await query(["sessions"], env);
+			const drift = json.drift.map(
+				({ code, name }: { code: string; name: string }) => [code, name],
+			);
+			expect([where, json.host, drift]).toEqual([where, host, [...gone]]);
+		}
+	});
+
+	// AG20, AG22: a line that names no harness gives `session-harness-missing`
+	// where its end is not shown, and `session-gone` where it is.
+	test("gives a line with no harness session-harness-missing until core shows its end", async () => {
+		const fixture = sessionsTree({
+			"root/a/.shepherd/CURRENT.md":
+				"## Live sessions\n- ws-1: Gemini Hydrogen\n- fix-login\n",
+		});
+		fixture.register([{ pid: 301, name: "b-1013", cwd: fixture.b }]);
+		const labels = { "shepherd.session": "ws-1" };
+		const ended = coreTerminal("t9", { state: "finished", labels });
+		const missing = {
+			code: "session-harness-missing",
+			name: "ws-1",
+			line: 2,
+			message:
+				"ws-1 (CURRENT.md:2): its first field after the name does not read as one harness, so its end cannot be judged; write claude, codex or agy first, then a comma",
+		};
+		for (const [terminals, drift] of [
+			[[], [missing]],
+			[[ended, agyTerminal("t1c")], [missing]],
+			[[agyTerminal("t9", { labels })], []],
+			[[ended], [{ code: "session-gone", name: "ws-1", line: 2 }]],
+		] as const) {
+			const { env } = coreEnv(fixture, fixture.a, [...terminals], {
+				alive: [301],
+			});
+			const { json } = await query(["sessions"], env);
+			expect(json.drift).toMatchObject([...drift]);
+			expect(json.drift).toHaveLength(drift.length);
+			expect(
+				json.listed.map((entry: { noHarness?: true }) => entry.noHarness),
+			).toEqual([true, true]);
+		}
+		const { env } = coreEnv(fixture, fixture.a, [], { alive: [301] });
+		const { text } = await runTool(["query", "sessions"], {}, env);
+		expect(text).toContain(
+			`drift session-harness-missing ${missing.message}\n`,
+		);
+		// AG29: the text marks such a line, as it marks a Codex one.
+		expect(text).toContain(
+			"listed ws-1 (no harness)  CURRENT.md:2\nlisted fix-login (no harness)  CURRENT.md:3\n",
+		);
+	});
+
+	// AG32: the status matches titles against the whole tree's lists, the query
+	// against one workspace's, so a terminal titled with another workspace's agy
+	// name casts doubt on an ended session in the query only.
+	test("another workspace's agy title names a terminal for the status and not for the query", async () => {
+		const fixture = sessionsTree({
+			"root/a/.shepherd/CURRENT.md": "## Live sessions\n- ws-agy-1: agy\n",
+			"root/b/.shepherd/CURRENT.md": "## Live sessions\n- b-agy-1: agy\n",
+		});
+		fixture.register([]);
+		const terminals = [
+			agyTerminal("t9", {
+				state: "finished",
+				status: null,
+				foreground: undefined,
+				labels: { "shepherd.session": "ws-agy-1" },
+			}),
+			agyTerminal("t4", {
+				status: { app: "antigravity", state: "idle", title: "b-agy-1" },
+			}),
+		];
+		const status = await runTool(
+			["check"],
+			{ status: true },
+			coreEnv(fixture, join(fixture.base, "root"), terminals).env,
+		);
+		expect(status.text).toContain(
+			"GONE      ws-agy-1 is listed (CURRENT.md:2) but not running; its terminal t9 has finished\n",
+		);
+		expect(status.text).toContain("live      b-agy-1");
+		const { json } = await query(
+			["sessions"],
+			coreEnv(fixture, fixture.a, terminals).env,
+		);
+		expect(json.drift).toEqual([]);
+	});
+
+	// AG31: a title is matched for an active line agy may stand on, so that line
+	// is the one its terminal is listed at; a label is matched by name alone.
+	test("lists a title named terminal at the line its title was matched for", async () => {
+		const fixture = sessionsTree({
+			"root/a/.shepherd/CURRENT.md":
+				"## Live sessions\n- ws-1: Claude Code\n- ws-1: agy\n",
+		});
+		const { env } = coreEnv(fixture, fixture.a, [
+			agyTerminal("t4", {
+				cwd: fixture.a,
+				status: { app: "antigravity", state: "idle", title: "ws-1" },
+			}),
+			agyTerminal("t9", {
+				cwd: fixture.a,
+				labels: { "shepherd.session": "ws-1" },
+			}),
+		]);
+		const { json } = await query(["sessions"], env);
+		expect(
+			json.core.terminals.map(
+				({ address, listed }: { address: string; listed: unknown }) => [
+					address,
+					listed,
+				],
+			),
+		).toEqual([
+			["t4", { line: 3, retired: false }],
+			["t9", { line: 2, retired: false }],
+		]);
+	});
+
+	// AG16: A terminal named by its title carries that name's `listed` and
+	// `prefixMatch` in the JSON; AG21: a title equal to a Claude or retired
+	// line's name names nothing, there or in the text.
+	test("gives a title named terminal its name's listed and prefixMatch", async () => {
+		const fixture = sessionsTree({
+			"root/a/.shepherd/CURRENT.md":
+				"## Live sessions\n- ws-agy-2: agy\n- ws-build-1: Claude Code\n- ws-agy-0 retired\n",
+		});
+		const titled = (address: string, title: string) =>
+			agyTerminal(address, {
+				cwd: fixture.a,
+				status: { app: "antigravity", state: "done", title },
+			});
+		const { env } = coreEnv(fixture, fixture.a, [
+			titled("t1b", "ws-agy-2"),
+			titled("t1c", "ws-build-1"),
+			titled("t1d", "ws-agy-0"),
+			titled("t1e", "ws-other-1"),
+		]);
+		const { json } = await query(["sessions"], env);
+		const unnamed = { session: null, listed: null, prefixMatch: false };
+		expect(json.core.terminals).toMatchObject([
+			{
+				session: null,
+				title: "ws-agy-2",
+				listed: { line: 2, retired: false },
+				prefixMatch: true,
+			},
+			unnamed,
+			unnamed,
+			unnamed,
+		]);
+		const { text } = await runTool(["query", "sessions"], {}, env);
+		expect(
+			text.split("\n").filter((line) => line.startsWith("core antigravity")),
+		).toEqual([
+			`core antigravity ws-agy-2 t1b done ${fixture.a}  (listed, prefix)`,
+			...["t1c", "t1d", "t1e"].map(
+				(address) =>
+					`core antigravity (unnamed) ${address} done ${fixture.a}  (unlisted, no prefix)`,
+			),
+		]);
+	});
+
 	test("a leaked HERDR_ENV runs no herdr command and adds no problem", async () => {
 		const fixture = sessionsTree();
 		fixture.register([{ ...SHEPHERD, cwd: fixture.a }]);
@@ -1838,7 +2089,7 @@ describe("tool query sessions on herdr-core", () => {
 	test("a listed name whose terminal reports no status gives no session-gone, a finished one does", async () => {
 		const fixture = sessionsTree({
 			"root/a/.shepherd/CURRENT.md":
-				"## Live sessions\n- ws-quiet: delegate\n- ws-closed: delegate\n",
+				"## Live sessions\n- ws-quiet: Claude Code delegate\n- ws-closed: Claude Code delegate\n",
 		});
 		fixture.register([{ pid: 301, name: "b-1013", cwd: fixture.b }]);
 		const { json } = await query(
@@ -1918,7 +2169,7 @@ describe("tool query sessions on herdr-core", () => {
 	test("with core's list unread a listed Claude name that is not running gives no session-gone", async () => {
 		const fixture = sessionsTree({
 			"root/a/.shepherd/CURRENT.md":
-				"## Live sessions\n- ws-build-1: delegate\n- ws-cdx-1: Codex delegate\n",
+				"## Live sessions\n- ws-build-1: Claude Code delegate\n- ws-cdx-1: Codex delegate\n",
 		});
 		fixture.register([{ pid: 301, name: "b-1013", cwd: fixture.b }]);
 		for (const options of [
@@ -2035,7 +2286,7 @@ describe("tool query sessions on herdr-core", () => {
 	test("on the TUI a listed Claude name and a listed Codex name that are not running each give session-gone", async () => {
 		const fixture = sessionsTree({
 			"root/a/.shepherd/CURRENT.md":
-				"## Live sessions\n- ws-build-1: delegate\n- ws-cdx-1: Codex delegate\n",
+				"## Live sessions\n- ws-build-1: Claude Code delegate\n- ws-cdx-1: Codex delegate\n",
 		});
 		fixture.register([{ pid: 301, name: "b-1013", cwd: fixture.b }]);
 		const { env } = fixture.sessionsEnv(fixture.a, {

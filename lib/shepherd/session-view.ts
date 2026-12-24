@@ -1,9 +1,18 @@
-import type { AdapterResult, CoreEvidence, Running } from "./sessions";
-import type { ListedSession, UncheckedSession } from "./status-parse";
+import {
+	type AdapterResult,
+	type CoreEvidence,
+	NOT_CORE,
+	type Running,
+} from "./sessions";
+import {
+	type ListedSession,
+	mayBeAgy,
+	type UncheckedSession,
+} from "./status-parse";
 import { ownsDirectory } from "./tree";
 
 export type Drift = {
-	code: "session-unrecorded" | "session-gone";
+	code: "session-unrecorded" | "session-gone" | "session-harness-missing";
 	name: string;
 	line?: number;
 	message: string;
@@ -36,8 +45,10 @@ export type SessionViewInput = {
 	/**
 	 * Given where Codex is read through herdr-core. Unavailable, a listed name
 	 * that is not running, not a subagent, and whose own source is available is
-	 * unchecked with core's reason; available, a listed Codex name that is not
-	 * running and has no silent terminal is gone only when it is `ended`.
+	 * unchecked with core's reason, one whose line names no harness with its
+	 * own; available, a listed name that is not running and has no silent
+	 * terminal, Claude aside, is gone only when it is `ended`, and unless it is
+	 * a Codex one only while no `unnamedAgy` may run it.
 	 */
 	core?: CoreEvidence;
 };
@@ -59,17 +70,42 @@ function silentReason(address: string): string {
 	return `its terminal ${address} reports no status`;
 }
 
-/** Why a listed Codex session that core shows no end of is unchecked. */
+/** Why a listed Codex or Antigravity session that core shows no end of is unchecked. */
 export const NO_CORE_TERMINAL = "no terminal of this core shows it running";
 
-/** Whether an unchecked reason is a silent terminal's. */
-function isSilentReason(reason: string): boolean {
-	return /^its terminal \S+ reports no status$/.test(reason);
+/** Why an active listed session whose line names no harness is unchecked. */
+const NO_HARNESS = "its line names no harness";
+
+/** Why an ended terminal does not show the end of a session agy may run. */
+function doubtReason(address: string): string {
+	return `its terminal has ended, but unnamed agy terminal ${address} may run it`;
 }
 
-/** Whether an unchecked reason names one session's own evidence, not a source's. */
+/** Any terminal address, in a pattern. */
+const ADDRESS = "\\S+";
+
+const OWN_REASONS = [
+	silentReason(ADDRESS),
+	doubtReason(ADDRESS),
+	NO_CORE_TERMINAL,
+	NO_HARNESS,
+	NOT_CORE,
+].map((reason) => new RegExp(`^${reason}$`));
+
+/**
+ * Whether an unchecked reason prints on the session's own line: it is that
+ * session's evidence or its line's fault, or `NOT_CORE`, which only a listed
+ * Antigravity session gives and the footer does not.
+ */
 export function isOwnReason(reason: string): boolean {
-	return isSilentReason(reason) || reason === NO_CORE_TERMINAL;
+	return OWN_REASONS.some((own) => own.test(reason));
+}
+
+/** The harness a listed session's line names, null when it names none. */
+function harnessOf(session: ListedSession): Running["harness"] | null {
+	if (session.noHarness) return null;
+	if (session.antigravity) return "antigravity";
+	return session.codex ? "codex" : "claude";
 }
 
 /** Classify one workspace's listed and running sessions and name any drift. */
@@ -78,22 +114,45 @@ export function sessionView(input: SessionViewInput): SessionView {
 	const owns = (cwd: string) =>
 		ownsDirectory(workspace.dir, workspace.hasChildren, cwd);
 	const prefixed = (name: string) => name.startsWith(`${workspace.prefix}-`);
-	const runningNames = new Set(running.map(({ name }) => name));
+	// A session named by its title counts only toward a line agy may stand on.
+	const given = running.filter(({ name, title }) => name !== title);
+	const givenNames = new Set(given.map(({ name }) => name));
+	const allNames = new Set(running.map(({ name }) => name));
+	const isRunning = (session: ListedSession) =>
+		(mayBeAgy(session) ? allNames : givenNames).has(session.name);
 	const active = listed.filter(({ retired }) => !retired);
+	const unread = (harness: Running["harness"]): string | undefined => {
+		const source = sources[harness];
+		return source?.available ? undefined : (source?.reason ?? NOT_READ);
+	};
 	const unavailable = (session: ListedSession): string | undefined => {
 		if (session.subagent) return "subagent";
-		const source = sources[session.codex ? "codex" : "claude"];
-		if (!source) return NOT_READ;
-		if (!source.available) return source.reason ?? NOT_READ;
-		if (runningNames.has(session.name)) return undefined;
+		const live = isRunning(session);
+		if (live && mayBeAgy(session)) return undefined;
+		const harness = harnessOf(session);
+		const problem = harness === null ? undefined : unread(harness);
+		if (problem !== undefined) return problem;
+		if (live) return undefined;
 		const terminal = input.silentTerminals?.get(session.name);
 		if (terminal !== undefined) return silentReason(terminal);
 		const core = input.core;
-		if (core === undefined) return undefined;
-		if (!core.available) return core.reason;
-		return session.codex && !core.ended.has(session.name)
-			? NO_CORE_TERMINAL
-			: undefined;
+		if (harness === null) {
+			if (
+				!core?.available ||
+				!core.ended.has(session.name) ||
+				unread("claude") !== undefined
+			)
+				return NO_HARNESS;
+		} else {
+			if (core === undefined) return undefined;
+			if (!core.available) return core.reason;
+			if (harness === "claude") return undefined;
+			if (!core.ended.has(session.name)) return NO_CORE_TERMINAL;
+			if (harness === "codex") return undefined;
+		}
+		return core.unnamedAgy === undefined
+			? undefined
+			: doubtReason(core.unnamedAgy);
 	};
 	const checked = active.filter((session) => !unavailable(session));
 	const shepherds = running.filter(
@@ -118,7 +177,7 @@ export function sessionView(input: SessionViewInput): SessionView {
 				}),
 			),
 		...checked
-			.filter(({ name }) => prefixed(name) && !runningNames.has(name))
+			.filter((session) => prefixed(session.name) && !isRunning(session))
 			.map(
 				({ name, line }): Drift => ({
 					code: "session-gone",
@@ -127,13 +186,27 @@ export function sessionView(input: SessionViewInput): SessionView {
 					message: `${name} is listed live (CURRENT.md:${line}) but not running; running Shepherd: ${shepherdNames}`,
 				}),
 			),
+		...active
+			.filter(
+				(session) =>
+					session.noHarness &&
+					prefixed(session.name) &&
+					unavailable(session) !== undefined &&
+					!input.silentTerminals?.has(session.name),
+			)
+			.map(
+				({ name, line }): Drift => ({
+					code: "session-harness-missing",
+					name,
+					line,
+					message: `${name} (CURRENT.md:${line}): its first field after the name does not read as one harness, so its end cannot be judged; write claude, codex or agy first, then a comma`,
+				}),
+			),
 	];
 	return {
 		shepherds,
-		ok: checked
-			.filter(({ name }) => runningNames.has(name))
-			.map(({ name }) => name),
-		gone: checked.filter(({ name }) => !runningNames.has(name)),
+		ok: checked.filter(isRunning).map(({ name }) => name),
+		gone: checked.filter((session) => !isRunning(session)),
 		unchecked: active.flatMap((session) => {
 			const reason = unavailable(session);
 			return reason ? [{ ...session, reason }] : [];
@@ -144,7 +217,7 @@ export function sessionView(input: SessionViewInput): SessionView {
 				active.some((candidate) => candidate.name === session.name)
 			)
 				return [];
-			const found = running.find(({ name }) => name === session.name);
+			const found = given.find(({ name }) => name === session.name);
 			return found ? [found] : [];
 		}),
 		unlisted: running.filter(

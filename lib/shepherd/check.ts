@@ -299,30 +299,28 @@ export function checkWorkspace(
 		}
 
 		const claude = namedSessions(claudeRegistry(probe));
-		if (claude.available) {
-			const hasChildren = hasChildWorkspace(tree, workspace);
-			const view = sessionView({
-				listed: listedSessions(text),
-				running: claude.sessions,
-				sources: { claude: { available: true } },
-				workspace: {
-					dir: workspace.dir,
+		const hasChildren = hasChildWorkspace(tree, workspace);
+		const view = sessionView({
+			listed: listedSessions(text),
+			running: claude.available ? claude.sessions : [],
+			sources: { claude },
+			workspace: {
+				dir: workspace.dir,
+				hasChildren,
+				prefix: sessionPrefixFor(
+					workspace.dir,
+					config.sessionPrefix,
 					hasChildren,
-					prefix: sessionPrefixFor(
-						workspace.dir,
-						config.sessionPrefix,
-						hasChildren,
-					),
-				},
-				writer:
-					checkpoint.status === "ok"
-						? (checkpoint.checkpoint.session ?? null)
-						: null,
-				updatedName: updatedName(text),
-			});
-			for (const drift of view.drift)
-				add("warn", drift.code, current, drift.message, drift.line);
-		}
+				),
+			},
+			writer:
+				checkpoint.status === "ok"
+					? (checkpoint.checkpoint.session ?? null)
+					: null,
+			updatedName: updatedName(text),
+		});
+		for (const drift of view.drift)
+			add("warn", drift.code, current, drift.message, drift.line);
 		const entries = currentItems(text);
 		for (const problem of entries.problems) {
 			if (problem.code === "entry-off-shape")

@@ -45,21 +45,25 @@ import {
 	codexAgents,
 	codexIndex,
 	codexThroughCore,
-	coreCodex,
 	coreEvidence,
 	coreInventory,
 	coreOutside,
+	coreSessions,
 	type HerdrResult,
 	herdrSessions,
+	nameByTitle,
 	namedSessions,
 	type RegistryResult,
 	silentTerminals,
 	type ToolEnv,
+	terminalSession,
 } from "./sessions";
 import {
 	type ListedSession,
 	listedSessions,
+	mayBeAgy,
 	STATUS_WORDS,
+	titleNames,
 } from "./status-parse";
 import { journalChain, journalFenceProblem } from "./text";
 import { result, type ToolResult, treeError, usage } from "./tool-result";
@@ -512,13 +516,15 @@ function plural(count: number, word: string, many = `${word}s`): string {
 function listedEntries(text: string): ListedEntry[] {
 	const lines = text.split("\n");
 	return listedSessions(text).map(
-		({ name, line, retired, subagent, codex }) => ({
+		({ name, line, retired, subagent, codex, antigravity, noHarness }) => ({
 			name,
 			line,
 			text: (lines[line - 1] ?? "").replace(/^\s*(?:[-*]\s+)?/, ""),
 			retired,
 			subagent,
 			codex,
+			...(antigravity ? { antigravity } : {}),
+			...(noHarness ? { noHarness } : {}),
 		}),
 	);
 }
@@ -564,8 +570,8 @@ function sessionsFrom(
 
 	const owned = (cwd: string | null) =>
 		cwd !== null && ownsDirectory(target.dir, hasChildren, cwd);
-	const listedAs = (name: string | null) => {
-		const matches = listed.filter((entry) => entry.name === name);
+	const listedAs = (name: string | null, among = listed) => {
+		const matches = among.filter((entry) => entry.name === name);
 		const entry = matches.find(({ retired }) => !retired) ?? matches[0];
 		return entry ? { line: entry.line, retired: entry.retired } : null;
 	};
@@ -626,17 +632,24 @@ function sessionsFrom(
 			})
 		: [];
 
+	const titles = titleNames(listed);
+	const titled = listed.filter(mayBeAgy);
 	const terminals = core.terminals.flatMap((terminal) => {
+		const session = terminalSession(terminal, titles);
+		const entry = listedAs(
+			session,
+			terminal.session === null ? titled : listed,
+		);
 		const shown =
 			terminal.workspace !== null
 				? terminal.workspace === target.dir
-				: owned(terminal.cwd) || listedAs(terminal.session) !== null;
+				: owned(terminal.cwd) || entry !== null;
 		return shown
 			? [
 					{
 						...terminal,
-						listed: listedAs(terminal.session),
-						prefixMatch: prefixMatch(terminal.session),
+						listed: entry,
+						prefixMatch: prefixMatch(session),
 					},
 				]
 			: [];
@@ -703,8 +716,9 @@ function sessionsFrom(
 	);
 	const claudeRunning = namedSessions(claude);
 	const codexRunning = throughCore
-		? coreCodex(core)
+		? coreSessions(core, "codex")
 		: codexAgents(herdr, codex?.names ?? new Map());
+	const antigravityRunning = coreSessions(core, "antigravity");
 	const { read } = checkpointRecord(target.state);
 	const drift =
 		prefix === null
@@ -714,14 +728,21 @@ function sessionsFrom(
 					running: [
 						...(claudeRunning.available ? claudeRunning.sessions : []),
 						...(codexRunning.available ? codexRunning.sessions : []),
+						...(antigravityRunning.available
+							? nameByTitle(antigravityRunning.sessions, titles)
+							: []),
 					],
-					sources: { claude: claudeRunning, codex: codexRunning },
+					sources: {
+						claude: claudeRunning,
+						codex: codexRunning,
+						antigravity: antigravityRunning,
+					},
 					workspace: { dir: target.dir, hasChildren, prefix },
 					writer:
 						read.status === "ok" ? (read.checkpoint.session ?? null) : null,
 					updatedName: updatedName(currentText),
 					silentTerminals: silentTerminals(core),
-					core: coreEvidence(host, core),
+					core: coreEvidence(host, core, titles),
 				}).drift;
 
 	const marks = (name: string | null) => {
@@ -740,9 +761,12 @@ function sessionsFrom(
 		`prefix: ${prefix ?? "unknown"}`,
 		`caller: ${caller.name ?? "none"} (${caller.role})`,
 		...listed.map((entry) => {
-			const flags = (["retired", "subagent", "codex"] as const).filter(
-				(flag) => entry[flag],
-			);
+			const flags = [
+				...(["retired", "subagent", "codex", "antigravity"] as const).filter(
+					(flag) => entry[flag],
+				),
+				...(entry.noHarness ? ["no harness"] : []),
+			];
 			return `listed ${entry.name}${flags.length > 0 ? ` (${flags.join(", ")})` : ""}  CURRENT.md:${entry.line}`;
 		}),
 		...registry.map(
@@ -753,7 +777,9 @@ function sessionsFrom(
 			(agent) =>
 				`herdr ${agent.agent ?? "?"} ${agent.name ?? "(unnamed)"} ${agent.status ?? "?"} ${agent.cwd}  ${marks(agent.name)}`,
 		),
-		...terminals.map((terminal) => inventoryLine(terminal, marks)),
+		...terminals.map((terminal) =>
+			inventoryLine(terminal, terminalSession(terminal, titles), marks),
+		),
 		claude.available
 			? `claude registry: ${plural(registry.length, "session")}`
 			: `claude registry: unavailable (${claude.reason})`,
@@ -818,6 +844,7 @@ const PARENT_MARKS: Record<string, string> = {
  */
 function inventoryLine(
 	terminal: CoreTerminal,
+	session: string | null,
 	marks: (name: string | null) => string,
 ): string {
 	const status =
@@ -827,7 +854,7 @@ function inventoryLine(
 			? PARENT_MARKS[terminal.parentState]
 			: undefined;
 	return [
-		`core ${terminal.harness ?? "-"} ${terminal.session ?? "(unnamed)"} ${terminal.address} ${status} ${terminal.cwd ?? "?"}  ${marks(terminal.session)}`,
+		`core ${terminal.harness ?? "-"} ${session ?? "(unnamed)"} ${terminal.address} ${status} ${terminal.cwd ?? "?"}  ${marks(session)}`,
 		...(terminal.item === null ? [] : [`item=${terminal.item}`]),
 		...(terminal.registryName === null
 			? []

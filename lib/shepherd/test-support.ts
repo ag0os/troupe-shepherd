@@ -147,3 +147,37 @@ export function packageText(
 
 export const MAIL_TOOLS =
 	"tools:\n  unread:\n    description: List unread threads in the inbox\n    access: read\n    requires: [hey]\n    network: true\n  send:\n    description: Send a drafted reply\n    access: write\nguides:\n  triage:\n    description: How to triage the inbox, in order\n";
+
+/**
+ * A live agy terminal as herdr-core lists it, from a recorded one with its
+ * paths and names made neutral. The status has a `title` once the first turn
+ * has named the conversation, or a rename has.
+ */
+export function agyTerminal(
+	address: string,
+	fields: Record<string, unknown> = {},
+) {
+	return {
+		address,
+		argv: ["agy", "--model", "gemini-4-hydrogen-low"],
+		cwd: "/work/w",
+		die_with_parent: true,
+		foreground: {
+			argv: ["agy", "--model", "gemini-4-hydrogen-low"],
+			cwd: "/work/w",
+			name: "agy",
+			pid: 41540,
+		},
+		keep: false,
+		labels: {},
+		name: null,
+		parent: null,
+		pid: 41540,
+		reported: true,
+		state: "live",
+		status: { app: "antigravity", state: "idle" },
+		title: "",
+		turn: 2,
+		...fields,
+	};
+}

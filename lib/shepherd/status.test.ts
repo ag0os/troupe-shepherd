@@ -10,7 +10,7 @@ import {
 	runningSessions,
 } from "./sessions";
 import { liveReports } from "./status";
-import { fakeToolEnv, makeTree } from "./test-support";
+import { agyTerminal, fakeToolEnv, makeTree } from "./test-support";
 import { discoverTree } from "./tree";
 
 const cleanups: Array<() => void> = [];
@@ -58,7 +58,7 @@ describe("liveReports", () => {
 		const { result, tree } = fixture({
 			"root/.shepherd/CURRENT.md": `## Live sessions
 - ok-one
-- gone-one
+- gone-one: Claude Code
 - retired-one retired
 - duplicate-one; duplicate-one retired
 - helper-one subagent
@@ -185,7 +185,7 @@ describe("liveReports", () => {
 	test("marks sessions unchecked when their adapter is unavailable", () => {
 		const { result, tree } = fixture({
 			"root/.shepherd/CURRENT.md":
-				"## Live sessions\n- claude-one\n- codex-one codex",
+				"## Live sessions\n- claude-one: Claude Code\n- codex-one codex",
 		});
 		const report = liveReports(
 			tree.workspaces,
@@ -370,7 +370,7 @@ describe("liveReports on herdr-core", () => {
 	test("with core's list unread a listed Claude name that is not running is unchecked, not gone", async () => {
 		const { result, tree } = fixture({
 			"root/.shepherd/CURRENT.md":
-				"## Live sessions\n- root-build-1\n- root-cdx-1 codex",
+				"## Live sessions\n- root-build-1: Claude Code\n- root-cdx-1 codex",
 			"home/.claude/sessions/.keep": "",
 		});
 		const home = join(result.root, "home");
@@ -412,7 +412,7 @@ describe("liveReports on herdr-core", () => {
 	test("with core's list unread a live Claude name, a subagent and an unavailable registry keep their answers", async () => {
 		const live = fixture({
 			"root/.shepherd/CURRENT.md":
-				"## Live sessions\n- root-build-1\n- root-helper-1 subagent",
+				"## Live sessions\n- root-build-1: Claude Code\n- root-helper-1 subagent",
 			"home/.claude/sessions/4242.json": JSON.stringify({
 				pid: 4242,
 				name: "root-build-1",
@@ -435,7 +435,8 @@ describe("liveReports on herdr-core", () => {
 		);
 
 		const blind = fixture({
-			"root/.shepherd/CURRENT.md": "## Live sessions\n- root-build-1",
+			"root/.shepherd/CURRENT.md":
+				"## Live sessions\n- root-build-1: Claude Code",
 		});
 		const blindHome = join(blind.result.root, "home");
 		const unregistered = liveReports(
@@ -452,7 +453,8 @@ describe("liveReports on herdr-core", () => {
 
 	test("on core with the list read a listed Claude name the registry does not show and no terminal carries is gone", async () => {
 		const { result, tree } = fixture({
-			"root/.shepherd/CURRENT.md": "## Live sessions\n- root-build-1",
+			"root/.shepherd/CURRENT.md":
+				"## Live sessions\n- root-build-1: Claude Code",
 			"home/.claude/sessions/.keep": "",
 		});
 		const home = join(result.root, "home");
@@ -652,6 +654,290 @@ describe("liveReports on herdr-core", () => {
 				expect(running.sessions.map(({ name }) => name)).toEqual([name]);
 			}
 		}
+	});
+
+	/**
+	 * The report of a root workspace that lists `listed`, over core's
+	 * `terminals`, which may be given the workspace's directory.
+	 */
+	async function agyReport(
+		listed: string[],
+		terminals: unknown[] | ((dir: string) => unknown[]),
+	) {
+		const { result, tree } = fixture({
+			"root/.shepherd/CURRENT.md": `## Live sessions\n${listed.map((line) => `- ${line}`).join("\n")}`,
+			"home/.claude/sessions/.keep": "",
+		});
+		const home = join(result.root, "home");
+		const running = await onCore(
+			home,
+			Array.isArray(terminals) ? terminals : terminals(tree.root.dir),
+		);
+		const report = liveReports(
+			tree.workspaces,
+			tree,
+			running,
+			home,
+			new Map(),
+		).byWorkspace.get(tree.root.name);
+		return {
+			ok: report?.ok,
+			gone: report?.gone.map(({ name }) => name),
+			unchecked: report?.unchecked.map(({ name, reason }) => [name, reason]),
+			unlisted: report?.unlisted.map(({ name }) => name),
+			drift: report?.drift.map(({ code, name }) => [code, name]),
+		};
+	}
+	const labelled = (session: string) => ({
+		labels: { "shepherd.session": session },
+	});
+	const titled = (title: string) => ({
+		status: { app: "antigravity", state: "idle", title },
+	});
+
+	// AG6: a listed name with a live agy terminal, by label or by title, is
+	// live on an agy line and on one that names no harness.
+	test("a listed name with a live agy terminal is live, also when its line names no harness", async () => {
+		expect(
+			await agyReport(
+				[
+					"root-agy-1: Antigravity, Gemini Hydrogen",
+					"root-agy-2",
+					"root-agy-3: agy",
+					"root-agy-4: Gemini Hydrogen",
+				],
+				[
+					agyTerminal("t9", labelled("root-agy-1")),
+					agyTerminal("t1b", labelled("root-agy-2")),
+					agyTerminal("t1c", titled("root-agy-3")),
+					agyTerminal("t1d", titled("root-agy-4")),
+				],
+			),
+		).toEqual({
+			ok: ["root-agy-1", "root-agy-2", "root-agy-3", "root-agy-4"],
+			gone: [],
+			unchecked: [],
+			unlisted: [],
+			drift: [],
+		});
+	});
+
+	// AG21: a title equal to a Claude, Codex or retired line's name, or to none,
+	// names nothing: the terminal is unlisted by its address.
+	test("an agy title that equals no agy line's name leaves its terminal unlisted by address", async () => {
+		expect(
+			await agyReport(
+				[
+					"root-build-1: Claude Code, Opus",
+					"root-cdx-1: Codex",
+					"root-agy-0 (agy) retired",
+				],
+				(cwd) =>
+					["root-build-1", "root-cdx-1", "root-agy-0", "Follow-up"].map(
+						(title, index) =>
+							agyTerminal(`t${index}`, { ...titled(title), cwd }),
+					),
+			),
+		).toEqual({
+			ok: [],
+			gone: ["root-build-1"],
+			unchecked: [["root-cdx-1", "no terminal of this core shows it running"]],
+			unlisted: [0, 1, 2, 3].map((n) => `antigravity t${n} (unnamed)`),
+			drift: [["session-gone", "root-build-1"]],
+		});
+	});
+
+	// AG21: a title matched by one workspace's agy line does not make another
+	// workspace's Claude or retired line of the same name live.
+	test("a title counts toward the workspace whose line is agy, not one whose line is Claude", async () => {
+		const { result, tree } = fixture({
+			"root/.shepherd/CURRENT.md": "## Live sessions\n- fix-login: agy",
+			"root/a/.shepherd/charter.md": "Charter",
+			"root/a/.shepherd/CURRENT.md":
+				"## Live sessions\n- fix-login: Claude Code, Opus",
+			"root/b/.shepherd/charter.md": "Charter",
+			"root/b/.shepherd/CURRENT.md": "## Live sessions\n- fix-login retired",
+			"home/.claude/sessions/.keep": "",
+		});
+		const home = join(result.root, "home");
+		const { byWorkspace } = liveReports(
+			tree.workspaces,
+			tree,
+			await onCore(home, [agyTerminal("t9", titled("fix-login"))]),
+			home,
+			new Map(),
+		);
+		expect(
+			tree.workspaces.map(({ name }) => {
+				const report = byWorkspace.get(name);
+				return [
+					report?.ok,
+					report?.gone.map((session) => session.name),
+					report?.retiredButRunning.map((session) => session.name),
+				];
+			}),
+		).toEqual([
+			[["fix-login"], [], []],
+			[[], ["fix-login"], []],
+			[[], [], []],
+		]);
+	});
+
+	// AG34: a terminal named by the title of one workspace's agy line carries
+	// that name in the sessions of the workspace it runs in, where it is not
+	// unlisted, and is not unattributed when it runs outside the tree.
+	test("a terminal named by its title carries that name wherever it runs", async () => {
+		const { result, tree } = fixture({
+			"root/.shepherd/CURRENT.md": "## Live sessions\n",
+			"root/a/.shepherd/charter.md": "Charter",
+			"root/a/.shepherd/CURRENT.md": "## Live sessions\n",
+			"root/b/.shepherd/charter.md": "Charter",
+			"root/b/.shepherd/CURRENT.md":
+				"## Live sessions\n- b-agy-1: agy\n- b-agy-2: agy",
+			"home/.claude/sessions/.keep": "",
+		});
+		const home = join(result.root, "home");
+		const inside = join(result.root, "root", "a");
+		const { byWorkspace, unattributed } = liveReports(
+			tree.workspaces,
+			tree,
+			await onCore(home, [
+				agyTerminal("t9", { ...titled("b-agy-1"), cwd: inside }),
+				agyTerminal("t1b", { ...titled("b-agy-2"), cwd: "/elsewhere" }),
+			]),
+			home,
+			new Map(),
+		);
+		const byDir = (dir: string) => {
+			const workspace = tree.workspaces.find((entry) => entry.dir === dir);
+			return byWorkspace.get(workspace?.name ?? "");
+		};
+		const a = byDir(inside);
+		expect(a?.shepherd.map(({ name }) => name)).toEqual(["b-agy-1"]);
+		expect(a?.unlisted).toEqual([]);
+		expect(byDir(join(result.root, "root", "b"))?.ok).toEqual([
+			"b-agy-1",
+			"b-agy-2",
+		]);
+		expect(unattributed).toEqual([]);
+	});
+
+	// AG22: a session resumed by hand has a finished labelled terminal and a
+	// live one with neither label nor its name for title.
+	test("an ended agy terminal beside an unnamed live one leaves the name unchecked, naming that terminal", async () => {
+		const ended = { state: "finished", status: null, foreground: undefined };
+		const lines = [
+			"root-agy-1: agy, Gemini",
+			"root-2: Gemini",
+			"root-cdx-1: Codex",
+		];
+		const finished = ["root-agy-1", "root-2", "root-cdx-1"].map((name, index) =>
+			agyTerminal(`t${index}`, { ...labelled(name), ...ended }),
+		);
+		const doubt =
+			"its terminal has ended, but unnamed agy terminal t9 may run it";
+		expect(
+			await agyReport(lines, [
+				...finished,
+				agyTerminal("t9", titled("Continue the slice")),
+			]),
+		).toMatchObject({
+			gone: ["root-cdx-1"],
+			unchecked: [
+				["root-agy-1", doubt],
+				["root-2", doubt],
+			],
+			drift: [
+				["session-gone", "root-cdx-1"],
+				["session-harness-missing", "root-2"],
+			],
+		});
+		for (const named of [labelled("root-agy-9"), titled("root-agy-9")])
+			expect(
+				await agyReport(
+					[...lines, "root-agy-9: agy"],
+					[...finished, agyTerminal("t9", named)],
+				),
+			).toMatchObject({
+				ok: ["root-agy-9"],
+				gone: ["root-agy-1", "root-2", "root-cdx-1"],
+				unchecked: [],
+			});
+	});
+
+	// AG19: on core with the registry read, a line that names no harness is not
+	// read as Claude: with nothing to show its end it is unchecked.
+	test("on core a listed name with no harness and no terminal is unchecked, not gone", async () => {
+		expect(await agyReport(["root-build-1", "root-2: Opus"], [])).toEqual({
+			ok: [],
+			gone: [],
+			unchecked: [
+				["root-build-1", "its line names no harness"],
+				["root-2", "its line names no harness"],
+			],
+			unlisted: [],
+			drift: [
+				["session-harness-missing", "root-build-1"],
+				["session-harness-missing", "root-2"],
+			],
+		});
+	});
+
+	// AG4: core has to show the end of an agy session before it is gone.
+	test("on core a listed agy name is gone only when a terminal labelled with it has finished or holds a shell", async () => {
+		const ended = { state: "finished", foreground: undefined };
+		const quiet = { status: null };
+		expect(
+			await agyReport(
+				[
+					"root-agy-none: agy",
+					"root-agy-quiet: agy",
+					"root-agy-finished: agy",
+					"root-agy-shell: agy",
+					"root-agy-both: agy",
+				],
+				[
+					agyTerminal("t2a", { ...labelled("root-agy-quiet"), ...quiet }),
+					agyTerminal("t2b", { ...labelled("root-agy-finished"), ...ended }),
+					terminal("t2c", labelled("root-agy-shell")),
+					agyTerminal("t2d", { ...labelled("root-agy-both"), ...ended }),
+					agyTerminal("t2e", { ...labelled("root-agy-both"), ...quiet }),
+				],
+			),
+		).toEqual({
+			ok: [],
+			gone: ["root-agy-finished", "root-agy-shell"],
+			unchecked: [
+				["root-agy-none", "no terminal of this core shows it running"],
+				["root-agy-quiet", "its terminal t2a reports no status"],
+				["root-agy-both", "its terminal t2e reports no status"],
+			],
+			unlisted: [],
+			drift: [
+				["session-gone", "root-agy-finished"],
+				["session-gone", "root-agy-shell"],
+			],
+		});
+	});
+
+	// AG5: core unread proves no end.
+	test("with core's list unread a listed agy name is unchecked, not gone", async () => {
+		const reason = "terminal.list failed: a record has no address";
+		expect(
+			await agyReport(
+				["root-agy-1: agy"],
+				[
+					agyTerminal("t9", labelled("root-agy-1")),
+					{ ...agyTerminal("t1b"), address: undefined },
+				],
+			),
+		).toEqual({
+			ok: [],
+			gone: [],
+			unchecked: [["root-agy-1", reason]],
+			unlisted: [],
+			drift: [],
+		});
 	});
 
 	test("ORPHANED's blind spot: a delegate launched in the workspace folder counts as a Shepherd present", async () => {
