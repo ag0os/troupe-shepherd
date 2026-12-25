@@ -14,6 +14,7 @@ function naming(
 		sessionPrefix: string;
 		hasChildren: boolean;
 		takenNames: Set<string>;
+		runningNames: Set<string>;
 	}> = {},
 ) {
 	return sessionNameFor({
@@ -24,6 +25,7 @@ function naming(
 		now,
 		hasChildren: false,
 		takenNames: new Set(),
+		runningNames: new Set(),
 		...overrides,
 	});
 }
@@ -259,8 +261,17 @@ describe("sessionNameFor", () => {
 			["codex", ["resume", "id"]],
 			["codex", ["fork", "id"]],
 			["antigravity", ["--conversation", "id"]],
+			["antigravity", ["--resume", "id"]],
+			["antigravity", ["-r", "id"]],
 			["antigravity", ["--continue"]],
+			["antigravity", ["-c"]],
 		] as const) {
+			// agy resumes under the header of the first launch, and a session there
+			// cannot rename itself.
+			const error =
+				backend === "antigravity"
+					? "a resumed agy session keeps the name it was launched with; resume it without a name"
+					: "a resumed session keeps its name; rename it from inside the session";
 			expect(naming({ backend, passthrough: [...passthrough] })).toEqual({
 				kind: "resume",
 				headerLines: [],
@@ -271,19 +282,12 @@ describe("sessionNameFor", () => {
 					passthrough: [...passthrough],
 					requestedName: "forge-1005",
 				}),
-			).toEqual({
-				kind: "resume",
-				headerLines: [],
-				error:
-					"a resumed session keeps its name; rename it from inside the session",
-			});
+			).toEqual({ kind: "resume", headerLines: [], error });
 			if (backend !== "codex") {
 				expect(
 					naming({ backend, passthrough: [...passthrough, "-n", "forge-1005"] })
 						.error,
-				).toBe(
-					"a resumed session keeps its name; rename it from inside the session",
-				);
+				).toBe(error);
 			}
 		}
 	});
@@ -337,7 +341,68 @@ describe("sessionNameFor", () => {
 		);
 	});
 
-	test("agy suggests a name and refuses one from either side of the separator", () => {
+	// The name lives in the header: the framework takes a session name for
+	// Claude only, and agy has no flag for one.
+	test("agy takes a launch name into its header, interactive and in print mode", () => {
+		for (const mode of ["interactive", "print"] as const)
+			expect(
+				naming({
+					backend: "antigravity",
+					mode,
+					requestedName: "forge-1005",
+					// Listed in the record is not running: a name may be taken over.
+					takenNames: new Set(["forge-1005"]),
+				}),
+			).toEqual({
+				kind: "new",
+				headerLines: [
+					"- Session name: forge-1005 (set by the launcher). Pass `--session forge-1005` to `shepherd tool checkpoint --apply`. Never take your name from the record, a label or a title.",
+				],
+			});
+	});
+
+	test("agy launch names follow the shape rules of Claude's", () => {
+		for (const requestedName of ["nohyphen", "my-SHEPHERD-7", "a-b c", "1-a"]) {
+			const refused = naming({ backend: "antigravity", requestedName });
+			expect(refused.error).toBeString();
+			expect(refused).toEqual(naming({ requestedName }));
+		}
+		// Claude reads an empty name as none; on agy it is a name out of shape.
+		expect(
+			naming({ backend: "antigravity", requestedName: "" }).error,
+		).toContain("must start with a letter");
+	});
+
+	// Claude's launches are as they were: only agy's are refused for it.
+	test("agy refuses a launch name that is already running", () => {
+		const runningNames = new Set(["forge-1005"]);
+		for (const mode of ["interactive", "print"] as const)
+			expect(
+				naming({
+					backend: "antigravity",
+					mode,
+					requestedName: "forge-1005",
+					runningNames,
+				}),
+			).toEqual({
+				kind: "new",
+				headerLines: [],
+				error:
+					"session name forge-1005 is already running; choose another or end that session first",
+			});
+		expect(
+			naming({
+				backend: "antigravity",
+				requestedName: "forge-1005b",
+				runningNames,
+			}).error,
+		).toBeUndefined();
+		expect(
+			naming({ requestedName: "forge-1005", runningNames }).error,
+		).toBeUndefined();
+	});
+
+	test("agy without a name is told to ask for one, with a free suggestion", () => {
 		for (const [taken, suggested] of [
 			[[], "forge-1005"],
 			[["forge-1005"], "forge-1005b"],
@@ -347,16 +412,18 @@ describe("sessionNameFor", () => {
 			).toEqual({
 				kind: "new",
 				headerLines: [
-					`- Session name: not set (agy takes no name at launch: rename the session inside agy, suggested ${suggested}, then record the name the host reports)`,
+					`- Session name: not set (ask the user for your name before you certify the record, suggested ${suggested})`,
 				],
 			});
+	});
+
+	test("agy refuses a name after the separator and says where it goes", () => {
 		for (const [requestedName, passthrough] of [
-			["forge-1005", []],
-			["", []],
 			[undefined, ["-n", "forge-1005"]],
 			[undefined, ["-n"]],
 			[undefined, ["--name=forge-1005"]],
 			[undefined, ["-name", "forge-1005"]],
+			["forge-1005", ["-n", "forge-1005"]],
 		] as const)
 			for (const mode of ["interactive", "print"] as const)
 				expect(
@@ -370,7 +437,7 @@ describe("sessionNameFor", () => {
 					kind: "new",
 					headerLines: [],
 					error:
-						"agy takes no session name at launch; start the session and rename it inside agy",
+						"agy takes no session name after --; give it to the launcher as -n <name> before --",
 				});
 	});
 

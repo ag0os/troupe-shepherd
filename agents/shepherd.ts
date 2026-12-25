@@ -68,6 +68,7 @@ import type {
 	PrepareContext,
 	PrepareResult,
 } from "troupe";
+import { blankedVariables } from "../lib/shepherd/caller";
 import {
 	codexDefaults,
 	passthroughModelToken,
@@ -87,7 +88,7 @@ import {
 import { dispatchPackageTool } from "../lib/shepherd/dispatch";
 import { detectHost, type Host, hostFromEnv } from "../lib/shepherd/host";
 import type { PackageRecord } from "../lib/shepherd/package-resolution";
-import { sessionNameFor } from "../lib/shepherd/session-name";
+import { recordedNames, sessionNameFor } from "../lib/shepherd/session-name";
 import {
 	claudeSessions,
 	codexThreadNames,
@@ -337,13 +338,16 @@ export function prepare(
 		};
 	}
 	const { backend } = ctx;
-	const claude = ctx.backend === "claude" ? claudeSessions(toolEnv) : undefined;
+	const claude = backend === "codex" ? undefined : claudeSessions(toolEnv);
+	const runningNames = new Set(
+		claude?.available ? claude.sessions.map(({ name }) => name) : [],
+	);
 	const takenNames =
-		claude?.available === true
-			? new Set(claude.sessions.map(({ name }) => name))
-			: ctx.backend === "codex"
-				? new Set(codexThreadNames(toolEnv, config).values())
-				: new Set<string>();
+		backend === "codex"
+			? new Set(codexThreadNames(toolEnv, config).values())
+			: backend === "antigravity"
+				? new Set([...runningNames, ...recordedNames(join(ctx.cwd, STATE_DIR))])
+				: runningNames;
 	const naming = sessionNameFor({
 		backend: ctx.backend,
 		passthrough: ctx.passthrough,
@@ -355,6 +359,7 @@ export function prepare(
 		now: toolEnv.now,
 		hasChildren: findChildWorkspaces(ctx.cwd).length > 0,
 		takenNames,
+		runningNames,
 	});
 	if (naming.error) {
 		return {
@@ -469,7 +474,10 @@ export function prepare(
 			...(defaults?.effort !== undefined ? { effort: defaults.effort } : {}),
 			// Which workspace authorizes a package run started from this session
 			// (D11). It authorizes only: every child process inherits it.
-			env: { SHEPHERD_WORKSPACE: ctx.cwd },
+			env: {
+				SHEPHERD_WORKSPACE: ctx.cwd,
+				...blankedVariables(backend, toolEnv.env),
+			},
 			...(beforeRunMessages.length > 0 ? { beforeRunMessages } : {}),
 		};
 	};

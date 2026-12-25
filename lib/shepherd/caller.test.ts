@@ -12,6 +12,7 @@ afterEach(() => {
 
 const SESSION = "0f3c2a71-5b2e-4a8e-9d55-3f1e2b9c7a10";
 const THREAD = "01a0d582-7c41-4f3e-8a2b-9e1d0c3b4a55";
+const ROOT = "7c0e6f52-93aa-4c1b-8f4d-2b6d1e0a9c33";
 const CLAUDE = { CLAUDE_PID: "4242", CLAUDE_CODE_SESSION_ID: SESSION };
 
 type Entry = {
@@ -200,6 +201,83 @@ describe("callerSession", () => {
 					codexNames: [[THREAD, "forge-1016"]],
 				}),
 			).toMatchObject(expected);
+	});
+
+	// An agy shell carries its conversation's id. In a subagent the root is the
+	// parent's, so a subagent counts as its parent. It never has a name here.
+	test("agy's variables alone are that conversation, unnamed", () => {
+		const agy = {
+			harness: "antigravity",
+			id: ROOT,
+			name: null,
+			role: "other",
+			reason: "agy sessions state their name with --session",
+		} as const;
+		for (const env of [
+			{
+				ANTIGRAVITY_ROOT_CONVERSATION_ID: ROOT,
+				ANTIGRAVITY_CONVERSATION_ID: "sub",
+			},
+			{ ANTIGRAVITY_ROOT_CONVERSATION_ID: ROOT },
+			{ ANTIGRAVITY_CONVERSATION_ID: ROOT },
+			{
+				ANTIGRAVITY_ROOT_CONVERSATION_ID: "",
+				ANTIGRAVITY_CONVERSATION_ID: ROOT,
+			},
+			// What the launcher leaves of the harness it was started from.
+			{
+				ANTIGRAVITY_CONVERSATION_ID: ROOT,
+				CLAUDE_PID: "",
+				CLAUDE_CODE_SESSION_ID: "",
+				CODEX_THREAD_ID: "",
+			},
+		] as Record<string, string>[])
+			expect(resolve({ name: "forge-1015" }, env)).toEqual(agy);
+		expect(
+			resolve(
+				{ name: "forge-1015" },
+				{
+					...CLAUDE,
+					ANTIGRAVITY_ROOT_CONVERSATION_ID: "",
+					ANTIGRAVITY_CONVERSATION_ID: "",
+				},
+			).name,
+		).toBe("forge-1015");
+	});
+
+	// Nothing in the variables says which harness is the inner one, so a guess
+	// could write the record as another session. Presence decides, not whether
+	// the Claude session is found: a stale one is still a second harness.
+	test("agy's variables beside another harness's are nobody", () => {
+		for (const agy of [
+			{ ANTIGRAVITY_ROOT_CONVERSATION_ID: ROOT },
+			{ ANTIGRAVITY_CONVERSATION_ID: ROOT },
+		] as Record<string, string>[])
+			for (const [env, harnesses] of [
+				[CLAUDE, "Claude and Antigravity"],
+				[{ CLAUDE_PID: "4242" }, "Claude and Antigravity"],
+				[{ CLAUDE_CODE_SESSION_ID: SESSION }, "Claude and Antigravity"],
+				[{ CLAUDE_PID: "not a pid" }, "Claude and Antigravity"],
+				[{ CODEX_THREAD_ID: THREAD }, "Codex and Antigravity"],
+				[
+					{ ...CLAUDE, CODEX_THREAD_ID: THREAD },
+					"Claude and Codex and Antigravity",
+				],
+			] as [Record<string, string>, string][])
+				for (const alive of [true, false])
+					expect(
+						resolve(
+							{ name: "forge-1015" },
+							{ ...agy, ...env },
+							{ alive, codexNames: [[THREAD, "forge-1015"]] },
+						),
+					).toEqual({
+						harness: null,
+						id: null,
+						name: null,
+						role: "none",
+						reason: `session variables of ${harnesses} are set; pass --session`,
+					});
 	});
 
 	test("an empty environment is no caller", () => {

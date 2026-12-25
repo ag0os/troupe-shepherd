@@ -759,7 +759,8 @@ function sessionsFrom(
 	};
 	const text = [
 		`prefix: ${prefix ?? "unknown"}`,
-		`caller: ${caller.name ?? "none"} (${caller.role})`,
+		// The conversation id is all that tells one agy session from another.
+		`caller: ${caller.name ?? "none"} (${caller.role}${caller.harness === "antigravity" ? `, antigravity ${caller.id}` : ""})`,
 		...listed.map((entry) => {
 			const flags = [
 				...(["retired", "subagent", "codex", "antigravity"] as const).filter(

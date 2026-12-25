@@ -126,8 +126,13 @@ function refusedRange(held: HeldState): {
 function writerProblem(caller: Caller, prefix: string): string | undefined {
 	if (caller.harness === null)
 		return caller.reason ?? "no calling session found; pass --session <name>";
-	if (caller.name === null)
-		return `calling session is unnamed (${caller.harness} ${caller.id?.slice(0, 8)}: ${caller.reason}); name it, then run the dry run again, or pass --session <name>`;
+	if (caller.name === null) {
+		const rename =
+			caller.harness === "antigravity"
+				? ""
+				: "name it, then run the dry run again, or ";
+		return `calling session is unnamed (${caller.harness} ${caller.id?.slice(0, 8)}: ${caller.reason}); ${rename}pass --session <name>`;
+	}
 	if (caller.role !== "shepherd")
 		return `${caller.name} is not this workspace's Shepherd (prefix ${prefix}-); the Shepherd certifies, or pass --session <name> on its instruction`;
 	return undefined;

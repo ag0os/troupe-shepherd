@@ -259,6 +259,30 @@ describe("acceptance 2: a predecessor listed while another Shepherd runs", () =>
 		expect(text.text).toContain("drift session-gone fg-1014");
 	});
 
+	// A resume needs the whole id, so both forms print it.
+	test("query sessions shows an agy caller by its conversation id", async () => {
+		const f = await fixture(PREDECESSOR);
+		const env = {
+			...f.env,
+			env: {
+				XDG_CONFIG_HOME: f.env.env.XDG_CONFIG_HOME,
+				ANTIGRAVITY_ROOT_CONVERSATION_ID: IDENTITY_SESSION,
+			},
+		};
+		const json = await runTool(["query", "sessions"], { json: true }, env);
+		expect(JSON.parse(json.text).caller).toEqual({
+			harness: "antigravity",
+			id: IDENTITY_SESSION,
+			name: null,
+			role: "other",
+			reason: "agy sessions state their name with --session",
+		});
+		const text = await runTool(["query", "sessions"], {}, env);
+		expect(text.text).toContain(
+			`\ncaller: none (other, antigravity ${IDENTITY_SESSION})\n`,
+		);
+	});
+
 	test("query sessions names a Herdr Claude agent from the registry first", async () => {
 		const f = await fixture({
 			...PREDECESSOR,

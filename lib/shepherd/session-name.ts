@@ -1,6 +1,10 @@
 import { basename } from "node:path";
 import type { AgentMode, Backend } from "troupe";
 import { agyFlags } from "./agy-flags";
+import { readCheckpoint } from "./checkpoint";
+import { updatedName } from "./query-items";
+import { readRecord } from "./query-read";
+import { listedSessions } from "./status-parse";
 
 export type LaunchKind = "new" | "resume";
 
@@ -13,7 +17,10 @@ export type SessionNameOptions = {
 	sessionPrefix?: string;
 	now: Date;
 	hasChildren: boolean;
+	/** Names a default or suggested name avoids. */
 	takenNames: ReadonlySet<string>;
+	/** Names of live sessions, which an agy launch may not take. */
+	runningNames: ReadonlySet<string>;
 };
 
 export type SessionNameResult = {
@@ -115,6 +122,22 @@ export function defaultSessionName(
 	return `${prefix}-${twoDigits(now.getMonth() + 1)}${twoDigits(now.getDate())}`;
 }
 
+/**
+ * The session names a workspace's record holds: CURRENT's Live sessions,
+ * retired ones too, its `Updated:` line and the checkpoint's writer. A file
+ * that is missing or cannot be read adds none.
+ */
+export function recordedNames(state: string): string[] {
+	const current = readRecord(state, "CURRENT.md");
+	const text = current.status === "ok" ? current.text : "";
+	const read = readCheckpoint(state);
+	return [
+		...listedSessions(text).map(({ name }) => name),
+		updatedName(text),
+		read.status === "ok" ? read.checkpoint.session : undefined,
+	].filter((name) => typeof name === "string");
+}
+
 function availableName(
 	base: string,
 	taken: ReadonlySet<string>,
@@ -128,6 +151,17 @@ function availableName(
 	return `${base}-${twoDigits(now.getHours())}${twoDigits(now.getMinutes())}`;
 }
 
+/** The default name, suffixed when it is taken. */
+function freeName(options: SessionNameOptions): string {
+	const base = defaultSessionName(
+		options.cwd,
+		options.now,
+		options.sessionPrefix,
+		options.hasChildren,
+	);
+	return availableName(base, options.takenNames, options.now);
+}
+
 function validateRequestedName(name: string): string | undefined {
 	if (!SESSION_NAME.test(name)) {
 		return "session name must start with a letter and contain at least one hyphen-separated letters-or-digits segment";
@@ -138,6 +172,54 @@ function validateRequestedName(name: string): string | undefined {
 	return undefined;
 }
 
+/**
+ * An agy session's name is its header line and nothing else: agy has no flag
+ * for one, and the framework takes `sessionName` for Claude only. A resumed
+ * conversation keeps its first header, so no name given then would reach it.
+ */
+function agyNaming(
+	options: SessionNameOptions,
+	kind: LaunchKind,
+): SessionNameResult {
+	const { requestedName: name } = options;
+	const refuse = (error: string) => ({ kind, headerLines: [], error });
+	const named = agyFlags(options.passthrough).some(({ name }) =>
+		["name", "n"].includes(name),
+	);
+	if (kind === "resume")
+		return name !== undefined || named
+			? refuse(
+					"a resumed agy session keeps the name it was launched with; resume it without a name",
+				)
+			: { kind, headerLines: [] };
+	if (named)
+		return refuse(
+			"agy takes no session name after --; give it to the launcher as -n <name> before --",
+		);
+	if (name === undefined)
+		return {
+			kind,
+			headerLines:
+				options.mode === "interactive"
+					? [
+							`- Session name: not set (ask the user for your name before you certify the record, suggested ${freeName(options)})`,
+						]
+					: [],
+		};
+	const error = validateRequestedName(name);
+	if (error) return refuse(error);
+	if (options.runningNames.has(name))
+		return refuse(
+			`session name ${name} is already running; choose another or end that session first`,
+		);
+	return {
+		kind,
+		headerLines: [
+			`- Session name: ${name} (set by the launcher). Pass \`--session ${name}\` to \`shepherd tool checkpoint --apply\`. Never take your name from the record, a label or a title.`,
+		],
+	};
+}
+
 /** Resolve the launch name, the matching prompt header line, or a usage error. */
 export function sessionNameFor(options: SessionNameOptions): SessionNameResult {
 	const kind = launchKind(options.backend, options.passthrough);
@@ -145,16 +227,11 @@ export function sessionNameFor(options: SessionNameOptions): SessionNameResult {
 		options.backend === "claude"
 			? claudePassthroughName(options.passthrough)
 			: undefined;
-	const agyName =
-		options.backend === "antigravity" &&
-		(options.requestedName !== undefined ||
-			agyFlags(options.passthrough).some(({ name }) =>
-				["name", "n"].includes(name),
-			));
+	if (options.backend === "antigravity") return agyNaming(options, kind);
 
 	if (
 		kind === "resume" &&
-		(options.requestedName || passthroughName !== undefined || agyName)
+		(options.requestedName || passthroughName !== undefined)
 	) {
 		return {
 			kind,
@@ -169,14 +246,6 @@ export function sessionNameFor(options: SessionNameOptions): SessionNameResult {
 			headerLines: [],
 			error:
 				"Codex takes no session name at launch; start the session and name it with its rename dialog",
-		};
-	}
-	if (agyName) {
-		return {
-			kind,
-			headerLines: [],
-			error:
-				"agy takes no session name at launch; start the session and rename it inside agy",
 		};
 	}
 	if (options.requestedName && passthroughName !== undefined) {
@@ -213,26 +282,12 @@ export function sessionNameFor(options: SessionNameOptions): SessionNameResult {
 		};
 	}
 
-	const base = defaultSessionName(
-		options.cwd,
-		options.now,
-		options.sessionPrefix,
-		options.hasChildren,
-	);
-	const name = availableName(base, options.takenNames, options.now);
+	const name = freeName(options);
 	if (options.backend === "codex") {
 		return {
 			kind,
 			headerLines: [
 				`- Session name: not set (Codex takes no name at launch: name it with its rename dialog, suggested ${name}, then record the name the host reports)`,
-			],
-		};
-	}
-	if (options.backend === "antigravity") {
-		return {
-			kind,
-			headerLines: [
-				`- Session name: not set (agy takes no name at launch: rename the session inside agy, suggested ${name}, then record the name the host reports)`,
 			],
 		};
 	}

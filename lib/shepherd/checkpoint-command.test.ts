@@ -1087,6 +1087,20 @@ const refusals: [string, Parameters<typeof called>, string][] = [
 		[{ name: "forge-1015" }, { env: { CODEX_THREAD_ID: THREAD } }],
 		"both CLAUDE_PID and CODEX_THREAD_ID are set; pass --session",
 	],
+	// agy has no way to name a session, so nothing says to name it.
+	[
+		"an agy session",
+		[null, { env: { ANTIGRAVITY_ROOT_CONVERSATION_ID: THREAD } }],
+		`calling session is unnamed (antigravity ${THREAD.slice(0, 8)}: agy sessions state their name with --session); pass --session <name>`,
+	],
+	[
+		"an agy session beside a Claude one",
+		[
+			{ name: "forge-1015" },
+			{ env: { ANTIGRAVITY_ROOT_CONVERSATION_ID: THREAD } },
+		],
+		"session variables of Claude and Antigravity are set; pass --session",
+	],
 ];
 for (const [name, args, message] of refusals) {
 	test(`apply refuses without a Shepherd writer: ${name}`, async () => {
