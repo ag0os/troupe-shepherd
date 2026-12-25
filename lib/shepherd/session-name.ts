@@ -1,5 +1,6 @@
 import { basename } from "node:path";
 import type { AgentMode, Backend } from "troupe";
+import { agyFlags } from "./agy-flags";
 
 export type LaunchKind = "new" | "resume";
 
@@ -31,6 +32,8 @@ const CLAUDE_RESUME = new Set([
 	"--from-pr",
 	"--teleport",
 ]);
+/** What Go's flag parser reads as false. */
+const GO_FALSE = new Set(["0", "f", "F", "false", "FALSE", "False"]);
 
 /** Backend options before the passthrough's own `--`. */
 function backendOptions(passthrough: readonly string[]): readonly string[] {
@@ -50,6 +53,15 @@ export function launchKind(
 	backend: Backend,
 	passthrough: readonly string[],
 ): LaunchKind {
+	if (backend === "antigravity") {
+		const flags = agyFlags(passthrough);
+		const last = flags.findLast(({ name }) => ["continue", "c"].includes(name));
+		const continues = last !== undefined && !GO_FALSE.has(last.value ?? "");
+		return continues ||
+			flags.some(({ name }) => ["conversation", "resume", "r"].includes(name))
+			? "resume"
+			: "new";
+	}
 	const options = backendOptions(passthrough);
 	if (backend === "codex") {
 		return options.includes("resume") || options.includes("fork")
@@ -133,10 +145,16 @@ export function sessionNameFor(options: SessionNameOptions): SessionNameResult {
 		options.backend === "claude"
 			? claudePassthroughName(options.passthrough)
 			: undefined;
+	const agyName =
+		options.backend === "antigravity" &&
+		(options.requestedName !== undefined ||
+			agyFlags(options.passthrough).some(({ name }) =>
+				["name", "n"].includes(name),
+			));
 
 	if (
 		kind === "resume" &&
-		(options.requestedName || passthroughName !== undefined)
+		(options.requestedName || passthroughName !== undefined || agyName)
 	) {
 		return {
 			kind,
@@ -151,6 +169,14 @@ export function sessionNameFor(options: SessionNameOptions): SessionNameResult {
 			headerLines: [],
 			error:
 				"Codex takes no session name at launch; start the session and name it with its rename dialog",
+		};
+	}
+	if (agyName) {
+		return {
+			kind,
+			headerLines: [],
+			error:
+				"agy takes no session name at launch; start the session and rename it inside agy",
 		};
 	}
 	if (options.requestedName && passthroughName !== undefined) {
@@ -199,6 +225,14 @@ export function sessionNameFor(options: SessionNameOptions): SessionNameResult {
 			kind,
 			headerLines: [
 				`- Session name: not set (Codex takes no name at launch: name it with its rename dialog, suggested ${name}, then record the name the host reports)`,
+			],
+		};
+	}
+	if (options.backend === "antigravity") {
+		return {
+			kind,
+			headerLines: [
+				`- Session name: not set (agy takes no name at launch: rename the session inside agy, suggested ${name}, then record the name the host reports)`,
 			],
 		};
 	}

@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import type { Backend } from "troupe";
 import { PROMPT_SEPARATOR } from "troupe/declaration";
 import coreDoc from "../../system-prompts/shepherd/core.md" with {
 	type: "text",
@@ -28,7 +29,7 @@ import { CHILD_DEPTH, findEnclosingWorkspace, STATE_DIR } from "./workspace";
 
 export function modelHeaderLine(
 	config: Pick<Config, "handoffCeilings">,
-	backend: "claude" | "codex",
+	backend: Backend,
 	model?: string,
 	keepsConversation = false,
 ): string {

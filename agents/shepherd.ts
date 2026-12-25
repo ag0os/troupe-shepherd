@@ -52,7 +52,7 @@
  *   shepherd                          # interactive session here
  *   shepherd "triage my morning"      # with an initial message
  *   shepherd --cwd ~/work             # run against another root
- *   shepherd --backend codex          # different harness
+ *   shepherd --backend codex          # different harness (or antigravity)
  *   shepherd --print "status report"  # one-shot, non-interactive
  *   shepherd --show-prompt            # print composed prompt, don't spawn
  *   shepherd -- --resume <id>         # backend flags follow `--`
@@ -62,6 +62,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type {
+	Backend,
 	DispatchContext,
 	DispatchResult,
 	PrepareContext,
@@ -100,10 +101,15 @@ import {
 } from "../lib/shepherd/workspace";
 
 /**
- * The header's backend names, as the legacy launcher printed them, so an
- * existing workspace's prompt does not change with the migration.
+ * The header's backend names: Claude's and Codex's as the legacy launcher
+ * printed them, so an existing workspace's prompt does not change with the
+ * migration, and Antigravity's in the same shape.
  */
-const BACKEND_LABELS = { claude: "claude-cli", codex: "codex-cli" } as const;
+const BACKEND_LABELS: Record<Backend, string> = {
+	claude: "claude-cli",
+	codex: "codex-cli",
+	antigravity: "antigravity-cli",
+};
 
 function configProblemLine(problem: ConfigProblem): string {
 	return `shepherd: ${problem.file}: ${problem.key}: ${problem.problem}`;
@@ -330,11 +336,7 @@ export function prepare(
 			},
 		};
 	}
-	// Troupe refuses an undeclared backend before prepare; this narrows its type.
 	const { backend } = ctx;
-	if (backend !== "claude" && backend !== "codex") {
-		throw new Error(`shepherd does not support backend "${backend}"`);
-	}
 	const claude = ctx.backend === "claude" ? claudeSessions(toolEnv) : undefined;
 	const takenNames =
 		claude?.available === true
@@ -430,7 +432,8 @@ export function prepare(
 				: [];
 
 		// Rules are Claude's alone: Codex takes no per-session rules, and an
-		// exec-policy allow would run a tool outside its sandbox (D4). In a
+		// exec-policy allow would run a tool outside its sandbox (D4); on
+		// Antigravity the owner picks the permissions at launch. In a
 		// core terminal `hc` runs without a prompt, as the core module has it
 		// run; nowhere else does a session get that rule.
 		const shared =

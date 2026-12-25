@@ -4,7 +4,7 @@ Follow these steps on a fresh machine. Shepherd keeps workspace state on disk; m
 
 1. **Prerequisites.** Install git, `jq` and Bun. On macOS, Homebrew can supply git and `jq`. The status line below needs `jq`; Bun 1.2.22 installs dependencies and builds Shepherd.
 
-2. **Harnesses.** Install Claude Code, the required default backend, and optionally the Codex CLI. Sign in to each harness you intend to use. `codex login` runs per Codex home, so authenticate each home separately.
+2. **Harnesses.** Install Claude Code, the required default backend, and optionally the Codex CLI and the Antigravity CLI (`agy`, with the limits in [Shepherd's Antigravity section](SHEPHERD.md#antigravity)). Sign in to each harness you intend to use. `codex login` runs per Codex home, so authenticate each home separately.
 
 3. **Herdr, optional.** Install the Herdr binary, then run `herdr integration install claude` and, if using Codex, `herdr integration install codex`. These hooks let panes report agent state. Shepherd also runs without Herdr.
 
