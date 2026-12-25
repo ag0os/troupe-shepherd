@@ -1,5 +1,5 @@
 import { basename, join, posix, relative, resolve, sep } from "node:path";
-import { callerSession } from "./caller";
+import { callerSession, shownConversation } from "./caller";
 import {
 	type Changed,
 	type Boundary as CheckpointBoundary,
@@ -760,7 +760,7 @@ function sessionsFrom(
 	const text = [
 		`prefix: ${prefix ?? "unknown"}`,
 		// The conversation id is all that tells one agy session from another.
-		`caller: ${caller.name ?? "none"} (${caller.role}${caller.harness === "antigravity" ? `, antigravity ${caller.id}` : ""})`,
+		`caller: ${caller.name ?? "none"} (${caller.role}${caller.harness === "antigravity" ? `, antigravity ${shownConversation(caller.id)}` : ""})`,
 		...listed.map((entry) => {
 			const flags = [
 				...(["retired", "subagent", "codex", "antigravity"] as const).filter(

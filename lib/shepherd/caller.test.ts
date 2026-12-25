@@ -168,13 +168,18 @@ describe("callerSession", () => {
 	test("every combination of Claude and Codex variables, alone, both, empty and stale", () => {
 		const { CLAUDE_PID, CLAUDE_CODE_SESSION_ID } = CLAUDE;
 		const THREAD_SET = { CODEX_THREAD_ID: THREAD };
-		const claude = { harness: "claude", id: SESSION, name: "forge-1015" };
-		const codex = { harness: "codex", id: THREAD, name: "forge-1016" };
-		const none = { harness: null, id: null, name: null };
+		const role = "shepherd";
+		const claude = { harness: "claude", id: SESSION, name: "forge-1015", role };
+		const codex = { harness: "codex", id: THREAD, name: "forge-1016", role };
+		const none = { harness: null, id: null, name: null, role: "none" };
+		const both = {
+			...none,
+			reason: "both CLAUDE_PID and CODEX_THREAD_ID are set; pass --session",
+		};
 		for (const [env, alive, expected] of [
 			[CLAUDE, true, claude],
 			[THREAD_SET, true, codex],
-			[{ ...CLAUDE, ...THREAD_SET }, true, none],
+			[{ ...CLAUDE, ...THREAD_SET }, true, both],
 			[{ ...CLAUDE, CODEX_THREAD_ID: "" }, true, claude],
 			[{ CLAUDE_PID: "", CLAUDE_CODE_SESSION_ID: "" }, true, none],
 			[{ CODEX_THREAD_ID: "" }, true, none],
@@ -194,13 +199,27 @@ describe("callerSession", () => {
 				true,
 				codex,
 			],
-		] as [Record<string, string>, boolean, Partial<Caller>][])
+			// Whitespace counts as absent beside agy's variables only.
+			[{ ...CLAUDE, CLAUDE_PID: " " }, true, none],
+			[{ ...CLAUDE, CODEX_THREAD_ID: " " }, true, both],
+			[
+				{ CODEX_THREAD_ID: " " },
+				true,
+				{
+					harness: "codex",
+					id: " ",
+					name: null,
+					role: "other",
+					reason: "Codex thread has no name; use the rename dialog",
+				},
+			],
+		] as [Record<string, string>, boolean, Caller][])
 			expect(
 				resolve({ name: "forge-1015" }, env, {
 					alive,
 					codexNames: [[THREAD, "forge-1016"]],
 				}),
-			).toMatchObject(expected);
+			).toEqual(expected);
 	});
 
 	// An agy shell carries its conversation's id. In a subagent the root is the
@@ -231,18 +250,27 @@ describe("callerSession", () => {
 				CLAUDE_CODE_SESSION_ID: "",
 				CODEX_THREAD_ID: "",
 			},
+			// Whitespace is as absent as nothing.
+			{
+				ANTIGRAVITY_ROOT_CONVERSATION_ID: " \t\n",
+				ANTIGRAVITY_CONVERSATION_ID: ROOT,
+			},
+			{ ANTIGRAVITY_CONVERSATION_ID: ROOT, CLAUDE_PID: " " },
+			{ ANTIGRAVITY_CONVERSATION_ID: ROOT, CLAUDE_CODE_SESSION_ID: "\n" },
+			{ ANTIGRAVITY_CONVERSATION_ID: ROOT, CODEX_THREAD_ID: "\t" },
 		] as Record<string, string>[])
 			expect(resolve({ name: "forge-1015" }, env)).toEqual(agy);
-		expect(
-			resolve(
-				{ name: "forge-1015" },
-				{
-					...CLAUDE,
-					ANTIGRAVITY_ROOT_CONVERSATION_ID: "",
-					ANTIGRAVITY_CONVERSATION_ID: "",
-				},
-			).name,
-		).toBe("forge-1015");
+		for (const blank of ["", " "])
+			expect(
+				resolve(
+					{ name: "forge-1015" },
+					{
+						...CLAUDE,
+						ANTIGRAVITY_ROOT_CONVERSATION_ID: blank,
+						ANTIGRAVITY_CONVERSATION_ID: blank,
+					},
+				).name,
+			).toBe("forge-1015");
 	});
 
 	// Nothing in the variables says which harness is the inner one, so a guess
@@ -261,7 +289,7 @@ describe("callerSession", () => {
 				[{ CODEX_THREAD_ID: THREAD }, "Codex and Antigravity"],
 				[
 					{ ...CLAUDE, CODEX_THREAD_ID: THREAD },
-					"Claude and Codex and Antigravity",
+					"Claude, Codex and Antigravity",
 				],
 			] as [Record<string, string>, string][])
 				for (const alive of [true, false])

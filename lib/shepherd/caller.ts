@@ -55,16 +55,16 @@ export function blankedVariables(
  * The caller when agy's variables are set, else undefined. A program started
  * from an agy shell inherits them, so beside another harness's they do not say
  * which session is calling: the caller is then nobody, whether or not the
- * other session can be found.
+ * other session can be found. A blank variable is not set.
  */
 function agyCaller({ env }: ToolEnv): Caller | undefined {
-	const id = SESSION_VARIABLES.antigravity
-		.map((name) => env[name])
-		.find(Boolean);
+	const set = (name: string) => Boolean(env[name]?.trim());
+	const variable = SESSION_VARIABLES.antigravity.find(set);
+	const id = variable && env[variable];
 	if (!id) return undefined;
 	const others = [
-		...(SESSION_VARIABLES.claude.some((name) => env[name]) ? ["Claude"] : []),
-		...(SESSION_VARIABLES.codex.some((name) => env[name]) ? ["Codex"] : []),
+		...(SESSION_VARIABLES.claude.some(set) ? ["Claude"] : []),
+		...(SESSION_VARIABLES.codex.some(set) ? ["Codex"] : []),
 	];
 	if (others.length > 0)
 		return {
@@ -72,7 +72,7 @@ function agyCaller({ env }: ToolEnv): Caller | undefined {
 			id: null,
 			name: null,
 			role: "none",
-			reason: `session variables of ${[...others, "Antigravity"].join(" and ")} are set; pass --session`,
+			reason: `session variables of ${others.join(", ")} and Antigravity are set; pass --session`,
 		};
 	return {
 		harness: "antigravity",
@@ -81,6 +81,17 @@ function agyCaller({ env }: ToolEnv): Caller | undefined {
 		role: "other",
 		reason: AGY_UNNAMED,
 	};
+}
+
+/**
+ * An agy conversation id for a line of text, cut to `length`. It comes from the
+ * environment as it is, so a value that is no id is not printed: a newline in
+ * it would start a line of its own.
+ */
+export function shownConversation(id: string | null, length?: number): string {
+	return id && /^[A-Za-z0-9-]{1,64}$/.test(id)
+		? id.slice(0, length)
+		: "(unreadable id)";
 }
 
 type ClaudeCaller = {

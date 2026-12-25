@@ -1101,6 +1101,11 @@ const refusals: [string, Parameters<typeof called>, string][] = [
 		],
 		"session variables of Claude and Antigravity are set; pass --session",
 	],
+	[
+		"an agy session whose id would forge a line",
+		[null, { env: { ANTIGRAVITY_CONVERSATION_ID: "x)\nwriter: forge-1015" } }],
+		"calling session is unnamed (antigravity (unreadable id): agy sessions state their name with --session); pass --session <name>",
+	],
 ];
 for (const [name, args, message] of refusals) {
 	test(`apply refuses without a Shepherd writer: ${name}`, async () => {
@@ -1145,6 +1150,35 @@ test("--session overrides the calling session and says so", async () => {
 	expect(json.session).toBe("forge-1015");
 	expect(json.caller.name).toBe("forge-1014");
 	expect(json.writer).toBeUndefined();
+});
+
+// The caller is known, only its name is not. A caller nobody can tell is still
+// "unknown", and so is an unnamed session of the other harnesses.
+test("--session from an agy session names its conversation", async () => {
+	const THREAD_SET = { CODEX_THREAD_ID: THREAD };
+	for (const [env, words] of [
+		[
+			{ ANTIGRAVITY_CONVERSATION_ID: THREAD },
+			`agy conversation ${THREAD.slice(0, 8)}, unnamed`,
+		],
+		[
+			{ ANTIGRAVITY_CONVERSATION_ID: "x)\nwriter: forge-1014" },
+			"agy conversation (unreadable id), unnamed",
+		],
+		[{ ANTIGRAVITY_CONVERSATION_ID: THREAD, ...THREAD_SET }, "unknown"],
+		[THREAD_SET, "unknown"],
+	] as [Record<string, string>, string][]) {
+		const f = called(null, { env });
+		const applied = await f.run({
+			apply: true,
+			token: f.token(),
+			session: "forge-1015",
+		});
+		expect(applied.code).toBe(0);
+		expect(applied.text.split("\n")).toContain(
+			`writer: forge-1015 (--session; the calling session is ${words})`,
+		);
+	}
 });
 
 test("apply rewrites only the Updated: name, and start is then clean", async () => {

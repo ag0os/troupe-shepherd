@@ -1,6 +1,6 @@
 import { renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Caller, callerSession } from "./caller";
+import { type Caller, callerSession, shownConversation } from "./caller";
 import {
 	checkpointBoundary,
 	classifyChanges,
@@ -127,15 +127,21 @@ function writerProblem(caller: Caller, prefix: string): string | undefined {
 	if (caller.harness === null)
 		return caller.reason ?? "no calling session found; pass --session <name>";
 	if (caller.name === null) {
-		const rename =
+		const [id, rename] =
 			caller.harness === "antigravity"
-				? ""
-				: "name it, then run the dry run again, or ";
-		return `calling session is unnamed (${caller.harness} ${caller.id?.slice(0, 8)}: ${caller.reason}); ${rename}pass --session <name>`;
+				? [shownConversation(caller.id, 8), ""]
+				: [caller.id?.slice(0, 8), "name it, then run the dry run again, or "];
+		return `calling session is unnamed (${caller.harness} ${id}: ${caller.reason}); ${rename}pass --session <name>`;
 	}
 	if (caller.role !== "shepherd")
 		return `${caller.name} is not this workspace's Shepherd (prefix ${prefix}-); the Shepherd certifies, or pass --session <name> on its instruction`;
 	return undefined;
+}
+/** The calling session, for an apply whose --session is not its name. */
+function callerWords({ harness, id, name }: Caller): string {
+	return harness === "antigravity"
+		? `agy conversation ${shownConversation(id, 8)}, unnamed`
+		: (name ?? "unknown");
 }
 function callerFacts(caller: Caller) {
 	return {
@@ -399,7 +405,7 @@ export async function runCheckpoint(
 				];
 				if (options.session !== undefined && caller.name !== options.session)
 					lines.push(
-						`writer: ${writer} (--session; the calling session is ${caller.name ?? "unknown"})`,
+						`writer: ${writer} (--session; the calling session is ${callerWords(caller)})`,
 					);
 				else lines.push(`writer: ${writer}`);
 				if (updated.status === "rewritten")
