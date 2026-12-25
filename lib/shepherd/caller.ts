@@ -118,8 +118,9 @@ function claudeCaller(toolEnv: ToolEnv): ClaudeCaller | undefined {
 /**
  * The calling session: Antigravity by its conversation id, always unnamed,
  * else Claude through its registry entry for CLAUDE_PID, else Codex through
- * CODEX_THREAD_ID and its index, else none. Its role is "shepherd" when its name carries the workspace prefix and, for Claude, its
- * registry directory is the workspace's.
+ * CODEX_THREAD_ID and its index, else none. Its role is "shepherd" when its
+ * name carries the workspace prefix and, for Claude, its registry directory is
+ * the workspace's.
  */
 export function callerSession(
 	toolEnv: ToolEnv,
