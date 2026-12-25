@@ -1,9 +1,9 @@
-import { basename } from "node:path";
+import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
+import { basename, join } from "node:path";
 import type { AgentMode, Backend } from "troupe";
 import { agyFlags } from "./agy-flags";
-import { readCheckpoint } from "./checkpoint";
+import { parseCheckpoint } from "./checkpoint";
 import { updatedName } from "./query-items";
-import { readRecord } from "./query-read";
 import { listedSessions } from "./status-parse";
 
 export type LaunchKind = "new" | "resume";
@@ -21,6 +21,8 @@ export type SessionNameOptions = {
 	takenNames: ReadonlySet<string>;
 	/** Names of live sessions, which an agy launch may not take. */
 	runningNames: ReadonlySet<string>;
+	/** Reads the names in the record, which agy's suggested name also avoids. */
+	recordedNames: () => readonly string[];
 };
 
 export type SessionNameResult = {
@@ -122,15 +124,39 @@ export function defaultSessionName(
 	return `${prefix}-${twoDigits(now.getMonth() + 1)}${twoDigits(now.getDate())}`;
 }
 
+/** The largest record file a launch reads for names. */
+const RECORD_LIMIT = 1024 * 1024;
+
+/**
+ * The text of a regular file of at most RECORD_LIMIT bytes, else none. Opened
+ * without following a symlink or waiting for a FIFO's writer.
+ */
+function smallFile(path: string): string {
+	let fd: number | undefined;
+	try {
+		fd = openSync(
+			path,
+			constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+		);
+		const stat = fstatSync(fd);
+		if (!stat.isFile() || stat.size > RECORD_LIMIT) return "";
+		const bytes = Buffer.alloc(stat.size);
+		return bytes.toString("utf8", 0, readSync(fd, bytes));
+	} catch {
+		return "";
+	} finally {
+		if (fd !== undefined) closeSync(fd);
+	}
+}
+
 /**
  * The session names a workspace's record holds: CURRENT's Live sessions,
  * retired ones too, its `Updated:` line and the checkpoint's writer. A file
- * that is missing or cannot be read adds none.
+ * that is missing, too large, not a regular one or not readable adds none.
  */
 export function recordedNames(state: string): string[] {
-	const current = readRecord(state, "CURRENT.md");
-	const text = current.status === "ok" ? current.text : "";
-	const read = readCheckpoint(state);
+	const text = smallFile(join(state, "CURRENT.md"));
+	const read = parseCheckpoint(smallFile(join(state, "checkpoint.json")));
 	return [
 		...listedSessions(text).map(({ name }) => name),
 		updatedName(text),
@@ -151,7 +177,7 @@ function availableName(
 	return `${base}-${twoDigits(now.getHours())}${twoDigits(now.getMinutes())}`;
 }
 
-/** The default name, suffixed when it is taken. */
+/** The default name, suffixed when it is taken; the last suffix is unchecked. */
 function freeName(options: SessionNameOptions): string {
 	const base = defaultSessionName(
 		options.cwd,
@@ -196,16 +222,23 @@ function agyNaming(
 		return refuse(
 			"agy takes no session name after --; give it to the launcher as -n <name> before --",
 		);
-	if (name === undefined)
+	if (name === undefined) {
+		if (options.mode !== "interactive") return { kind, headerLines: [] };
+		const takenNames = new Set([
+			...options.takenNames,
+			...options.recordedNames(),
+		]);
+		const free = freeName({ ...options, takenNames });
+		const suggestion = takenNames.has(free)
+			? "; no free name to suggest"
+			: `, suggested ${free}`;
 		return {
 			kind,
-			headerLines:
-				options.mode === "interactive"
-					? [
-							`- Session name: not set (ask the user for your name before you certify the record, suggested ${freeName(options)})`,
-						]
-					: [],
+			headerLines: [
+				`- Session name: not set (ask the user for your name before you certify the record${suggestion})`,
+			],
 		};
+	}
 	const error = validateRequestedName(name);
 	if (error) return refuse(error);
 	if (options.runningNames.has(name))

@@ -345,9 +345,7 @@ export function prepare(
 	const takenNames =
 		backend === "codex"
 			? new Set(codexThreadNames(toolEnv, config).values())
-			: backend === "antigravity"
-				? new Set([...runningNames, ...recordedNames(join(ctx.cwd, STATE_DIR))])
-				: runningNames;
+			: runningNames;
 	const naming = sessionNameFor({
 		backend: ctx.backend,
 		passthrough: ctx.passthrough,
@@ -360,6 +358,7 @@ export function prepare(
 		hasChildren: findChildWorkspaces(ctx.cwd).length > 0,
 		takenNames,
 		runningNames,
+		recordedNames: () => recordedNames(join(ctx.cwd, STATE_DIR)),
 	});
 	if (naming.error) {
 		return {

@@ -1,6 +1,15 @@
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { AgentMode, Backend } from "troupe";
-import { defaultSessionName, launchKind, sessionNameFor } from "./session-name";
+import {
+	defaultSessionName,
+	launchKind,
+	recordedNames,
+	sessionNameFor,
+} from "./session-name";
+import { makeTree } from "./test-support";
 
 const now = new Date(2026, 9, 5, 14, 7);
 
@@ -15,6 +24,7 @@ function naming(
 		hasChildren: boolean;
 		takenNames: Set<string>;
 		runningNames: Set<string>;
+		recordedNames: () => string[];
 	}> = {},
 ) {
 	return sessionNameFor({
@@ -26,6 +36,7 @@ function naming(
 		hasChildren: false,
 		takenNames: new Set(),
 		runningNames: new Set(),
+		recordedNames: () => [],
 		...overrides,
 	});
 }
@@ -417,6 +428,49 @@ describe("sessionNameFor", () => {
 			});
 	});
 
+	// The timestamp name is the last one tried, and is checked like the others.
+	test("agy is offered no name when every one is taken", () => {
+		const suffixed = [
+			"forge-1005",
+			...Array.from("bcdefghijklmnopqrstuvwxyz", (c) => `forge-1005${c}`),
+		];
+		const line = (names: string[]) =>
+			naming({
+				backend: "antigravity",
+				takenNames: new Set(names.slice(0, 5)),
+				recordedNames: () => names.slice(5),
+			}).headerLines;
+		expect(line(suffixed)).toEqual([
+			"- Session name: not set (ask the user for your name before you certify the record, suggested forge-1005-1407)",
+		]);
+		expect(line([...suffixed, "forge-1005-1407"])).toEqual([
+			"- Session name: not set (ask the user for your name before you certify the record; no free name to suggest)",
+		]);
+	});
+
+	// Reading the record can only cost a launch time, so nothing but the
+	// suggestion asks for it.
+	test("the record is read for agy's suggestion alone", () => {
+		let reads = 0;
+		const recordedNames = () => {
+			reads++;
+			return [];
+		};
+		for (const overrides of [
+			{ requestedName: "forge-1005" },
+			{ requestedName: "invalid" },
+			{ mode: "print" },
+			{ passthrough: ["-c"] },
+			{ passthrough: ["-n", "forge-1005"] },
+			{ backend: "claude" },
+			{ backend: "codex" },
+		] as Parameters<typeof naming>[0][])
+			naming({ backend: "antigravity", recordedNames, ...overrides });
+		expect(reads).toBe(0);
+		naming({ backend: "antigravity", recordedNames });
+		expect(reads).toBe(1);
+	});
+
 	test("agy refuses a name after the separator and says where it goes", () => {
 		for (const [requestedName, passthrough] of [
 			[undefined, ["-n", "forge-1005"]],
@@ -453,4 +507,83 @@ describe("sessionNameFor", () => {
 				"session name must start with a letter and contain at least one hyphen-separated letters-or-digits segment",
 		});
 	});
+});
+
+describe("recordedNames", () => {
+	const UPDATED = "Updated: 2026-10-05 09:00, forge-1005\n";
+	const CHECKPOINT = JSON.stringify({
+		schema: 1,
+		revision: 1,
+		written: "2026-10-05T09:00:00+00:00",
+		session: "forge-1005b",
+		snapshot: "checkpoints/CURRENT.r1",
+		journal: { from: null, to: null, count: 0 },
+		files: {
+			"CURRENT.md": null,
+			"MEMORY.md": null,
+			"docs/INDEX.md": null,
+			"pending.md": null,
+			"charter.md": null,
+		},
+		evidence: {},
+	});
+	const LIMIT = 1024 * 1024;
+
+	/** The names in a record of these two files, padded to a size if given. */
+	function names(size?: number): string[] {
+		const pad = (text: string) => text.padEnd(size ?? 0, "\n");
+		const tree = makeTree({
+			"CURRENT.md": pad(UPDATED),
+			"checkpoint.json": pad(CHECKPOINT),
+		});
+		try {
+			return recordedNames(tree.root);
+		} finally {
+			tree.cleanup();
+		}
+	}
+
+	test("a file over 1 MiB adds no names", () => {
+		expect(names()).toEqual(["forge-1005", "forge-1005b"]);
+		expect(names(LIMIT)).toEqual(["forge-1005", "forge-1005b"]);
+		expect(names(LIMIT + 1)).toEqual([]);
+	});
+
+	// A FIFO without a writer would hold a launch forever, so the read runs in a
+	// process that can be stopped.
+	test("a symlink, a directory and a FIFO add no names and hold nothing up", () => {
+		const script = `import { recordedNames } from ${JSON.stringify(join(import.meta.dir, "session-name.ts"))}; console.log(JSON.stringify(recordedNames(process.argv.at(-1))));`;
+		for (const [file, other, kept] of [
+			["CURRENT.md", "checkpoint.json", "forge-1005b"],
+			["checkpoint.json", "CURRENT.md", "forge-1005"],
+		] as const)
+			for (const kind of ["symlink", "directory", "fifo"]) {
+				const tree = makeTree({
+					[other]: other === "CURRENT.md" ? UPDATED : CHECKPOINT,
+				});
+				try {
+					const path = join(tree.root, file);
+					if (kind === "directory") mkdirSync(path);
+					else if (kind === "fifo")
+						expect(spawnSync("mkfifo", [path]).status).toBe(0);
+					else {
+						const target = join(tree.root, "target");
+						writeFileSync(target, file === "CURRENT.md" ? UPDATED : CHECKPOINT);
+						symlinkSync(target, path);
+					}
+					const run = spawnSync(
+						process.execPath,
+						["-e", script, "--", tree.root],
+						{ encoding: "utf8", timeout: 4000 },
+					);
+					expect({ file, kind, out: run.stdout }).toEqual({
+						file,
+						kind,
+						out: `${JSON.stringify([kept])}\n`,
+					});
+				} finally {
+					tree.cleanup();
+				}
+			}
+	}, 30_000);
 });

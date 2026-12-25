@@ -45,7 +45,7 @@ On new interactive launches the header has a `Session name` line, and on Antigra
 - `-n` after `--`: `- Session name: forge-1006 (given at launch: use it as it stands in CURRENT.md and in messages, do not rename yourself)`
 - Codex: `- Session name: not set (Codex takes no name at launch: name it with its rename dialog, suggested forge-1006, then record the name the host reports)`
 - Antigravity with `-n`: ``- Session name: forge-1006 (set by the launcher). Pass `--session forge-1006` to `shepherd tool checkpoint --apply`. Never take your name from the record, a label or a title.``
-- Antigravity without it: `- Session name: not set (ask the user for your name before you certify the record, suggested forge-1006)`
+- Antigravity without it: `- Session name: not set (ask the user for your name before you certify the record, suggested forge-1006)`, or `; no free name to suggest)` in place of the suggestion when every name the launcher would try is taken
 
 Interactive Codex launches also have a `Codex home` line.
 
@@ -414,13 +414,13 @@ The launcher adds no permission or sandbox flag, rule or setting. Choose the mod
 
 **Who the session is.** `shepherd tool` knows an agy session by its conversation id, `ANTIGRAVITY_ROOT_CONVERSATION_ID`, else `ANTIGRAVITY_CONVERSATION_ID`, which agy puts in its shell's environment. It never knows its name, so `tool checkpoint --apply` always needs `--session <name>`. A program started from an agy shell inherits these variables. When they are set beside `CLAUDE_PID`, `CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID`, nothing says which harness is the inner one: the caller is nobody, with a reason that names the harnesses, and the tools ask for `--session`. That is what `claude` or `codex` started directly from an agy shell gets, and `agy` started directly from one of theirs. Start it through `shepherd`, which blanks the outer session's variables ([Backends](#backends)).
 
-**Its name.** `shepherd --backend antigravity -n <name>` puts the name in the session's header, on every terminal host and in print mode, and nowhere else: agy has no flag for one. The session repeats it with `--session`. The name follows the rules of a Claude name. The launcher refuses:
+**Its name.** `shepherd --backend antigravity -n <name>` puts the name in the session's header, on every terminal host and in print mode, and nowhere else: agy has no flag for one. The session repeats it with `--session`. The name follows the rules of a Claude name, except that an empty one (`-n ""`) is refused here and counts as no name on Claude. The launcher refuses:
 
 - a name that a live session in the Claude registry has;
 - a name after `--`, on a new launch: it goes before;
 - any name on a resume.
 
-Each exits 2 at a launch and 1 under `--show-prompt`, as the other backends' name errors do. Without `-n` the header tells the session to ask you for its name before it certifies the record, and suggests one that is neither in the Claude registry nor in this workspace's record (the sessions in `CURRENT.md`, its `Updated:` name and the checkpoint's writer).
+Each exits 2 at a launch and 1 under `--show-prompt`, as the other backends' name errors do. Without `-n`, the header of a new interactive launch tells the session to ask you for its name before it certifies the record; a new print launch gets no such line. The line suggests a name that is neither in the Claude registry nor in this workspace's record (the sessions in `CURRENT.md`, its `Updated:` name and the checkpoint's writer), and says so when it finds none free. A registry that cannot be read is skipped without a word, and so is a `CURRENT.md` or `checkpoint.json` that is a symlink, not a regular file, over 1 MiB or not readable, or a checkpoint that is not valid: the suggestion may then repeat a name from it.
 
 **What a resume keeps.** The conversation id and the header of the first launch, and with it the name. The header's other lines are kept too, so its Model line and handoff ceiling are stale when you resume with another `--model`, and its directories when you resume from another folder. The core label is lost, because it belongs to the terminal: set `shepherd.session` again on the new one. Resume with `--conversation <id>`; `-c` picks the conversation agy recorded last for the folder. `shepherd tool query sessions` prints the id.
 
