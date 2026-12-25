@@ -50,7 +50,7 @@ flags:
   name:
     type: string
     short: n
-    description: "launch: name a new Claude session"
+    description: "launch: name a new Claude or Antigravity session"
 native:
   claude:
     settings:

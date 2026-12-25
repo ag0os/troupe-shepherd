@@ -8,6 +8,7 @@ import {
 	spyOn,
 	test,
 } from "bun:test";
+import { spawnSync } from "node:child_process";
 import {
 	existsSync,
 	lstatSync,
@@ -36,7 +37,9 @@ import { executeAgent, previewAgent } from "troupe/runtime";
 import { installFakeClis, readRecords } from "troupe/testing";
 import { runDoctor } from "../lib/shepherd/doctor";
 import { parseModule } from "../lib/shepherd/module-format";
+import * as sessionName from "../lib/shepherd/session-name";
 import type { ToolEnv } from "../lib/shepherd/sessions";
+import * as sessions from "../lib/shepherd/sessions";
 import { fakeToolEnv, makeTree } from "../lib/shepherd/test-support";
 import { shepherdDefinition } from "../scripts/shepherd-definition";
 import * as shepherd from "./shepherd";
@@ -421,7 +424,7 @@ describe("declaration paired with its extension (D-001, D-015, AC #7)", () => {
 			name: {
 				type: "string",
 				short: "n",
-				description: "launch: name a new Claude session",
+				description: "launch: name a new Claude or Antigravity session",
 			},
 		});
 		expect(agent.spec.native).toEqual({
@@ -2050,6 +2053,114 @@ describe("the whole argv and header of a launch", () => {
 	});
 });
 
+/** Every harness's session id variables, as a shell inside that harness has them. */
+const CLAUDE_IDS = {
+	CLAUDE_PID: "4242",
+	CLAUDE_CODE_SESSION_ID: "claude-session",
+};
+const CODEX_IDS = { CODEX_THREAD_ID: "codex-thread" };
+
+/**
+ * The environment a launch from a shell with `env` hands the harness, without
+ * what every child gets here: PATH, the output file, TMPDIR and the fake's own.
+ */
+async function childEnv(
+	backend: Backend,
+	argv: string[],
+	cwd: string,
+	env: Record<string, string>,
+): Promise<Record<string, string>> {
+	const bin = join(root, `env-${counter++}`);
+	const out = join(bin, "env.txt");
+	mkdirSync(bin);
+	const name = backend === "antigravity" ? "agy" : backend;
+	writeFileSync(
+		join(bin, name),
+		'#!/bin/sh\nexec /usr/bin/env > "$ENV_OUT"\n',
+		{ mode: 0o755 },
+	);
+	const run = await execute(
+		["--backend", backend, ...argv],
+		cwd,
+		{ ...env, HOME: root, PATH: bin, ENV_OUT: out },
+		hostExtension(env),
+	);
+	expect(run.code).toBe(0);
+	const seen: Record<string, string> = {};
+	for (const line of readFileSync(out, "utf8").trimEnd().split("\n")) {
+		const at = line.indexOf("=");
+		seen[line.slice(0, at)] = line.slice(at + 1);
+	}
+	for (const key of [
+		"PATH",
+		"HOME",
+		"ENV_OUT",
+		"FAKE_RECORD",
+		"TMPDIR",
+		"PWD",
+		"OLDPWD",
+		"SHLVL",
+		"_",
+	])
+		delete seen[key];
+	return seen;
+}
+
+/** A resume on each backend, as its own CLI spells it. */
+const RESUME: Record<Backend, string[]> = {
+	claude: ["--", "--resume", "id"],
+	codex: ["--", "resume", "id"],
+	antigravity: ["--", "--conversation", "id"],
+};
+
+describe("the environment a launch hands the harness", () => {
+	// Without agy's id variables a Claude or Codex child gets what the shell had
+	// and SHEPHERD_WORKSPACE, whichever harness that shell ran in.
+	test("claude and codex get the shell's own and the workspace, nothing else", async () => {
+		const { cwd } = build("plain");
+		for (const backend of BACKENDS)
+			for (const env of [
+				{},
+				{ OTHER: "kept" },
+				CLAUDE_IDS,
+				CODEX_IDS,
+				{ ...CLAUDE_IDS, ...CODEX_IDS },
+			] as Record<string, string>[])
+				for (const argv of [["hi"], ["--print", "hi"], RESUME[backend]])
+					expect(await childEnv(backend, argv, cwd, env)).toEqual({
+						...env,
+						SHEPHERD_WORKSPACE: cwd,
+					});
+	});
+
+	// Each harness's shell is known by its id variables, and a child inherits
+	// its launcher's: left in place they would make one session look like
+	// another. Blank reads as absent; the framework cannot unset one.
+	test("the ids of another harness reach the child blank, and only those that were set", async () => {
+		const { cwd } = build("plain");
+		const agyIds = {
+			ANTIGRAVITY_ROOT_CONVERSATION_ID: "agy-root",
+			ANTIGRAVITY_CONVERSATION_ID: "agy-conversation",
+		};
+		const blank = (ids: Record<string, string>) =>
+			Object.fromEntries(Object.keys(ids).map((key) => [key, ""]));
+		for (const [backend, own, foreign] of [
+			["antigravity", agyIds, { ...CLAUDE_IDS, ...CODEX_IDS }],
+			["antigravity", {}, CLAUDE_IDS],
+			["antigravity", {}, { CLAUDE_PID: "4242" }],
+			["antigravity", agyIds, CODEX_IDS],
+			["antigravity", { OTHER: "kept" }, {}],
+			["claude", { ...CLAUDE_IDS, ...CODEX_IDS }, agyIds],
+			["claude", {}, { ANTIGRAVITY_CONVERSATION_ID: "agy-conversation" }],
+			["codex", { ...CLAUDE_IDS, ...CODEX_IDS }, agyIds],
+		] as [Backend, Record<string, string>, Record<string, string>][])
+			for (const argv of [["hi"], ["--print", "hi"], RESUME[backend]])
+				expect(
+					await childEnv(backend, argv, cwd, { ...own, ...foreign }),
+				).toEqual({ ...own, ...blank(foreign), SHEPHERD_WORKSPACE: cwd });
+	});
+});
+
 /** The arguments Troupe's adapter puts before the passthrough on Antigravity. */
 const agyArgv = (overlay: string) => [
 	"--add-dir",
@@ -2084,7 +2195,7 @@ describe("the Antigravity backend", () => {
 				.replace("- Backend: claude-cli", "- Backend: antigravity-cli")
 				.replace(
 					/^- Session name: .*$/m,
-					"- Session name: not set (agy takes no name at launch: rename the session inside agy, suggested child-1002, then record the name the host reports)",
+					"- Session name: not set (ask the user for your name before you certify the record, suggested child-1002)",
 				),
 		);
 	});
@@ -2154,21 +2265,67 @@ describe("the Antigravity backend", () => {
 			});
 	});
 
-	test("a name exits 2 before any launch, on either side of the separator", async () => {
+	const NAMED =
+		"- Session name: forge-1002 (set by the launcher). Pass `--session forge-1002` to `shepherd tool checkpoint --apply`. Never take your name from the record, a label or a title.";
+
+	// The name reaches the session in its prompt alone: agy has no flag for one,
+	// and the framework throws on a session name for any backend but Claude.
+	test("a name before the separator reaches the header and nothing else, on core and off it", async () => {
 		const { cwd } = build("plain");
-		for (const argv of [
-			["-n", "forge-1002"],
-			["-n", ""],
-			["--name="],
-			["--print", "hi", "-n", "forge-1002"],
-			["--", "-n", "forge-1002"],
-			["--", "--name=forge-1002"],
+		const core = { HC_TERMINAL_ID: "t7", HC_TERMINAL_SOCKET: socketPath() };
+		for (const ext of [
+			hostExtension({}, refuseSeams()),
+			hostExtension(core, proofSeams(process.pid)),
 		])
+			for (const [mode, prompt] of [
+				[[], "--prompt-interactive=hi"],
+				[["--print"], "--print=hi"],
+			] as const) {
+				const run = await execute(
+					agy("-n", "forge-1002", ...mode, "hi"),
+					cwd,
+					{},
+					ext,
+				);
+				expect(run).toMatchObject({ code: 0, stderr: "" });
+				const [record] = run.records;
+				expect(record?.argv).toEqual([
+					...agyArgv(record?.argv[1] ?? ""),
+					prompt,
+				]);
+				expect(
+					record?.overlayFiles?.[".agents/agents/troupe-shepherd.md"]?.content,
+				).toContain(`\n${NAMED}\n`);
+			}
+	});
+
+	test("a name exits 2 before any launch after the separator, on a resume and out of shape", async () => {
+		const { cwd } = build("plain");
+		const after =
+			"agy takes no session name after --; give it to the launcher as -n <name> before --\n";
+		const resumed =
+			"a resumed agy session keeps the name it was launched with; resume it without a name\n";
+		const shape =
+			"session name must start with a letter and contain at least one hyphen-separated letters-or-digits segment\n";
+		for (const [argv, stderr] of [
+			[["--", "-n", "forge-1002"], after],
+			[["--", "--name=forge-1002"], after],
+			[["--print", "hi", "--", "-n", "forge-1002"], after],
+			[["-n", "forge-1002", "--", "--conversation", "x"], resumed],
+			[["-n", "forge-1002", "--", "--resume", "x"], resumed],
+			[["-n", "forge-1002", "--", "-r", "x"], resumed],
+			[["-n", "forge-1002", "--", "--continue"], resumed],
+			[["-n", "forge-1002", "--", "-c"], resumed],
+			[["-n", "", "--", "-c"], resumed],
+			[["--", "-c", "-n", "forge-1002"], resumed],
+			[["-n", "invalid"], shape],
+			[["-n", ""], shape],
+			[["--name="], shape],
+		] as const)
 			expect(await execute(agy(...argv), cwd)).toEqual({
 				code: 2,
 				stdout: "",
-				stderr:
-					"agy takes no session name at launch; start the session and rename it inside agy\n",
+				stderr,
 				records: [],
 			});
 	});
@@ -2176,7 +2333,7 @@ describe("the Antigravity backend", () => {
 	test("a preview refuses a name with exit 1, as on the other backends", async () => {
 		const { cwd } = build("plain");
 		for (const argv of [
-			agy("-n", "forge-1002"),
+			agy("--", "-n", "forge-1002"),
 			["--backend", "codex", "-n", "forge-1002"],
 			["-n", "invalid"],
 		])
@@ -2199,27 +2356,227 @@ describe("the Antigravity backend", () => {
 		]);
 	});
 
-	test("the suggested name is not checked against running sessions", () => {
+	/**
+	 * What prepare returns in a workspace whose record is `files`, launched on
+	 * 2026-10-05 while the Claude registry runs `running`, each a name or an
+	 * entry's own fields.
+	 */
+	function launchBeside(
+		running: (string | { name: string; nameSource: string })[],
+		files: Record<string, string>,
+		backend: Backend = "antigravity",
+		flags: Record<string, string> = {},
+	): string {
 		const tree = makeTree({
-			"home/.claude/sessions/123.json": JSON.stringify({
-				pid: 123,
-				name: "workspace-1005",
-				cwd: "/elsewhere",
-				status: "running",
-			}),
 			"workspace/.shepherd/charter.md": "# Charter\n",
+			...Object.fromEntries(
+				running.map((entry, index) => [
+					`home/.claude/sessions/${index + 100}.json`,
+					JSON.stringify({
+						pid: index + 100,
+						cwd: "/elsewhere",
+						...(typeof entry === "string" ? { name: entry } : entry),
+					}),
+				]),
+			),
+			...Object.fromEntries(
+				Object.entries(files).map(([path, body]) => [
+					`workspace/.shepherd/${path}`,
+					body,
+				]),
+			),
 		});
 		try {
 			const cwd = join(tree.root, "workspace");
-			const result = shepherd.prepare(
-				context("antigravity", cwd),
-				fakeToolEnv({
-					home: join(tree.root, "home"),
-					cwd,
-					alivePids: [123],
-				}),
+			return JSON.stringify(
+				shepherd.prepare(
+					context(backend, cwd, { flags }),
+					fakeToolEnv({
+						home: join(tree.root, "home"),
+						cwd,
+						// The last registry entry is a session that has ended.
+						alivePids: running.slice(0, -1).map((_, index) => index + 100),
+					}),
+				),
 			);
-			expect(JSON.stringify(result)).toContain("suggested workspace-1005,");
+		} finally {
+			tree.cleanup();
+		}
+	}
+
+	// A name in use, or one a reader of the record would take for someone
+	// else's, is not offered. A record that cannot be read blocks no launch.
+	test("the suggested name is neither running nor in the record", () => {
+		const suggested = (...args: Parameters<typeof launchBeside>) =>
+			/suggested ([\w-]+)/.exec(launchBeside(...args))?.[1];
+		const ended = "ended-1";
+		expect(suggested([ended], {})).toBe("workspace-1005");
+		expect(suggested(["workspace-1005"], {})).toBe("workspace-1005");
+		expect(suggested(["workspace-1005", ended], {})).toBe("workspace-1005b");
+		expect(
+			suggested(["workspace-1005", ended], {
+				"CURRENT.md":
+					"Updated: 2026-10-05 09:00, workspace-1005b\n\n## Live sessions\n- workspace-1005c: agy, gemini\n- workspace-1005d: Claude Code, retired\n",
+				"checkpoint.json": JSON.stringify({
+					schema: 1,
+					revision: 1,
+					written: "2026-10-05T09:00:00+00:00",
+					session: "workspace-1005e",
+					snapshot: "checkpoints/CURRENT.r1",
+					journal: { from: null, to: null, count: 0 },
+					files: {
+						"CURRENT.md": null,
+						"MEMORY.md": null,
+						"docs/INDEX.md": null,
+						"pending.md": null,
+						"charter.md": null,
+					},
+					evidence: {},
+				}),
+			}),
+		).toBe("workspace-1005f");
+		expect(suggested([ended], { "checkpoint.json": "{" })).toBe(
+			"workspace-1005",
+		);
+		expect(suggested([ended], { "CURRENT.md/file": "" })).toBe(
+			"workspace-1005",
+		);
+	});
+
+	// The record does not move the names of the other backends' launches.
+	test("a name live in the Claude registry is refused on agy alone", () => {
+		const running = ["forge-1002", "forge-1003"];
+		const refused = launchBeside(running, {}, "antigravity", {
+			name: "forge-1002",
+		});
+		expect(JSON.parse(refused)).toEqual({
+			exit: {
+				message:
+					"session name forge-1002 is already running; choose another or end that session first\n",
+				code: 2,
+				stream: "stderr",
+			},
+		});
+		expect(
+			launchBeside(running, {}, "antigravity", { name: "forge-1003" }),
+		).toContain("- Session name: forge-1003 (set by the launcher). ");
+		// A name Claude Code made up is still what that session is shown as.
+		expect(
+			launchBeside(
+				[{ name: "forge-1002", nameSource: "derived" }, "ended-1"],
+				{},
+				"antigravity",
+				{ name: "forge-1002" },
+			),
+		).toBe(refused);
+		// Listed is not running: a name only the record holds may be taken over.
+		expect(
+			launchBeside(
+				[],
+				{
+					"CURRENT.md":
+						"Updated: 2026-10-05 09:00, forge-1002\n\n## Live sessions\n- forge-1002: agy\n",
+				},
+				"antigravity",
+				{ name: "forge-1002" },
+			),
+		).toContain("- Session name: forge-1002 (set by the launcher). ");
+		expect(
+			JSON.parse(launchBeside(running, {}, "claude", { name: "forge-1002" })),
+		).toMatchObject({ sessionName: "forge-1002" });
+		const record = {
+			"CURRENT.md": "Updated: 2026-10-05 09:00, workspace-1005\n",
+		};
+		expect(JSON.parse(launchBeside([], record, "claude"))).toMatchObject({
+			sessionName: "workspace-1005",
+		});
+		expect(launchBeside([], record, "codex")).toContain(
+			"suggested workspace-1005,",
+		);
+	});
+
+	// A read that is not needed can only hold a launch up.
+	test("a launch reads the record and the registry only for what needs them", () => {
+		const { cwd } = build("plain");
+		const record = spyOn(sessionName, "recordedNames");
+		const registry = spyOn(sessions, "claudeSessions");
+		const reads = (
+			overrides: Partial<PrepareContext>,
+			backend: Backend = "antigravity",
+		) => {
+			record.mockClear();
+			registry.mockClear();
+			const ctx = context(backend, cwd, overrides);
+			shepherd.prepare(ctx, testToolEnv(ctx));
+			return [record.mock.calls.length, registry.mock.calls.length];
+		};
+		try {
+			const print = { mode: "print", args: ["hi"] } as const;
+			const name = { flags: { name: "forge-1002" } };
+			const resume = { passthrough: ["--conversation", "id"] };
+			expect(reads({})).toEqual([1, 1]);
+			expect(reads(name)).toEqual([0, 1]);
+			expect(reads({ ...print, ...name })).toEqual([0, 1]);
+			expect(reads(print)).toEqual([0, 0]);
+			expect(reads(resume)).toEqual([0, 0]);
+			expect(reads({ ...print, ...resume })).toEqual([0, 0]);
+			expect(reads({}, "claude")).toEqual([0, 1]);
+			expect(reads({}, "codex")).toEqual([0, 0]);
+		} finally {
+			record.mockRestore();
+			registry.mockRestore();
+		}
+	});
+
+	// A FIFO without a writer would hold the launch forever, so it runs in a
+	// process that can be stopped. Every entry's process counts as alive.
+	test("an agy launch skips registry entries that are not small regular files", () => {
+		const entry = (pid: number, name: string) =>
+			JSON.stringify({ pid, name, cwd: "/elsewhere" });
+		const tree = makeTree({
+			"workspace/.shepherd/charter.md": "# Charter\n",
+			"home/.claude/sessions/1.json": entry(1, "workspace-1005"),
+			"home/.claude/sessions/2.json": entry(2, "workspace-1005b").padEnd(
+				1024 * 1024,
+			),
+			"home/.claude/sessions/3.json": entry(3, "workspace-1005c").padEnd(
+				1024 * 1024 + 1,
+			),
+			"home/linked.json": entry(4, "workspace-1005d"),
+		});
+		try {
+			const registry = join(tree.root, "home/.claude/sessions");
+			symlinkSync(
+				join(tree.root, "home/linked.json"),
+				join(registry, "4.json"),
+			);
+			mkdirSync(join(registry, "5.json"));
+			const script = `
+				import { prepare } from ${JSON.stringify(EXTENSION_FILE)};
+				const [root, backend, name] = process.argv.slice(-3);
+				const cwd = root + "/workspace";
+				const now = new Date(2026, 9, 5, 9);
+				console.log(JSON.stringify(prepare(
+					{ flags: name === "none" ? {} : { name }, args: [], passthrough: [], cwd, backend, mode: "interactive", preview: true },
+					{ cwd, home: root + "/home", env: {}, now, clock: () => now, pidAlive: () => true },
+				)));`;
+			const launch = (backend: Backend, name = "none") =>
+				spawnSync(
+					process.execPath,
+					["-e", script, "--", tree.root, backend, name],
+					{ encoding: "utf8", timeout: 10_000 },
+				).stdout;
+			// The bounds are agy's: Claude's default name avoids all four.
+			expect(launch("claude")).toContain('"sessionName":"workspace-1005e"');
+			expect(spawnSync("mkfifo", [join(registry, "6.json")]).status).toBe(0);
+			expect(launch("antigravity")).toContain("suggested workspace-1005c)");
+			expect(launch("antigravity", "workspace-1005b")).toContain(
+				"session name workspace-1005b is already running",
+			);
+			for (const name of ["workspace-1005c", "workspace-1005d"])
+				expect(launch("antigravity", name)).toContain(
+					`- Session name: ${name} (set by the launcher). `,
+				);
 		} finally {
 			tree.cleanup();
 		}

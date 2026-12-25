@@ -1,6 +1,15 @@
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { AgentMode, Backend } from "troupe";
-import { defaultSessionName, launchKind, sessionNameFor } from "./session-name";
+import {
+	defaultSessionName,
+	launchKind,
+	recordedNames,
+	sessionNameFor,
+} from "./session-name";
+import { makeTree } from "./test-support";
 
 const now = new Date(2026, 9, 5, 14, 7);
 
@@ -14,6 +23,8 @@ function naming(
 		sessionPrefix: string;
 		hasChildren: boolean;
 		takenNames: Set<string>;
+		runningNames: () => Set<string>;
+		recordedNames: () => string[];
 	}> = {},
 ) {
 	return sessionNameFor({
@@ -24,6 +35,8 @@ function naming(
 		now,
 		hasChildren: false,
 		takenNames: new Set(),
+		runningNames: () => new Set(),
+		recordedNames: () => [],
 		...overrides,
 	});
 }
@@ -259,8 +272,17 @@ describe("sessionNameFor", () => {
 			["codex", ["resume", "id"]],
 			["codex", ["fork", "id"]],
 			["antigravity", ["--conversation", "id"]],
+			["antigravity", ["--resume", "id"]],
+			["antigravity", ["-r", "id"]],
 			["antigravity", ["--continue"]],
+			["antigravity", ["-c"]],
 		] as const) {
+			// agy resumes under the header of the first launch, and a session there
+			// cannot rename itself.
+			const error =
+				backend === "antigravity"
+					? "a resumed agy session keeps the name it was launched with; resume it without a name"
+					: "a resumed session keeps its name; rename it from inside the session";
 			expect(naming({ backend, passthrough: [...passthrough] })).toEqual({
 				kind: "resume",
 				headerLines: [],
@@ -271,19 +293,12 @@ describe("sessionNameFor", () => {
 					passthrough: [...passthrough],
 					requestedName: "forge-1005",
 				}),
-			).toEqual({
-				kind: "resume",
-				headerLines: [],
-				error:
-					"a resumed session keeps its name; rename it from inside the session",
-			});
+			).toEqual({ kind: "resume", headerLines: [], error });
 			if (backend !== "codex") {
 				expect(
 					naming({ backend, passthrough: [...passthrough, "-n", "forge-1005"] })
 						.error,
-				).toBe(
-					"a resumed session keeps its name; rename it from inside the session",
-				);
+				).toBe(error);
 			}
 		}
 	});
@@ -337,26 +352,143 @@ describe("sessionNameFor", () => {
 		);
 	});
 
-	test("agy suggests a name and refuses one from either side of the separator", () => {
+	// The name lives in the header: the framework takes a session name for
+	// Claude only, and agy has no flag for one.
+	test("agy takes a launch name into its header, interactive and in print mode", () => {
+		for (const mode of ["interactive", "print"] as const)
+			expect(
+				naming({
+					backend: "antigravity",
+					mode,
+					requestedName: "forge-1005",
+					// Listed in the record is not running: a name may be taken over.
+					recordedNames: () => ["forge-1005"],
+				}),
+			).toEqual({
+				kind: "new",
+				headerLines: [
+					"- Session name: forge-1005 (set by the launcher). Pass `--session forge-1005` to `shepherd tool checkpoint --apply`. Never take your name from the record, a label or a title.",
+				],
+			});
+	});
+
+	test("agy launch names follow the shape rules of Claude's", () => {
+		for (const requestedName of ["nohyphen", "my-SHEPHERD-7", "a-b c", "1-a"]) {
+			const refused = naming({ backend: "antigravity", requestedName });
+			expect(refused.error).toBeString();
+			expect(refused).toEqual(naming({ requestedName }));
+		}
+		// Claude reads an empty name as none; on agy it is a name out of shape.
+		expect(
+			naming({ backend: "antigravity", requestedName: "" }).error,
+		).toContain("must start with a letter");
+	});
+
+	// Claude's launches are as they were: only agy's are refused for it.
+	test("agy refuses a launch name that is already running", () => {
+		const runningNames = () => new Set(["forge-1005"]);
+		for (const mode of ["interactive", "print"] as const)
+			expect(
+				naming({
+					backend: "antigravity",
+					mode,
+					requestedName: "forge-1005",
+					runningNames,
+				}),
+			).toEqual({
+				kind: "new",
+				headerLines: [],
+				error:
+					"session name forge-1005 is already running; choose another or end that session first",
+			});
+		expect(
+			naming({
+				backend: "antigravity",
+				requestedName: "forge-1005b",
+				runningNames,
+			}).error,
+		).toBeUndefined();
+		expect(
+			naming({ requestedName: "forge-1005", runningNames }).error,
+		).toBeUndefined();
+	});
+
+	test("agy without a name is told to ask for one, with a free suggestion", () => {
 		for (const [taken, suggested] of [
 			[[], "forge-1005"],
 			[["forge-1005"], "forge-1005b"],
 		] as const)
 			expect(
-				naming({ backend: "antigravity", takenNames: new Set(taken) }),
+				naming({
+					backend: "antigravity",
+					runningNames: () => new Set(taken),
+				}),
 			).toEqual({
 				kind: "new",
 				headerLines: [
-					`- Session name: not set (agy takes no name at launch: rename the session inside agy, suggested ${suggested}, then record the name the host reports)`,
+					`- Session name: not set (ask the user for your name before you certify the record, suggested ${suggested})`,
 				],
 			});
+	});
+
+	// The timestamp name is the last one tried, and is checked like the others.
+	test("agy is offered no name when every one is taken", () => {
+		const suffixed = [
+			"forge-1005",
+			...Array.from("bcdefghijklmnopqrstuvwxyz", (c) => `forge-1005${c}`),
+		];
+		const line = (names: string[]) =>
+			naming({
+				backend: "antigravity",
+				runningNames: () => new Set(names.slice(0, 5)),
+				recordedNames: () => names.slice(5),
+			}).headerLines;
+		expect(line(suffixed)).toEqual([
+			"- Session name: not set (ask the user for your name before you certify the record, suggested forge-1005-1407)",
+		]);
+		expect(line([...suffixed, "forge-1005-1407"])).toEqual([
+			"- Session name: not set (ask the user for your name before you certify the record; no free name to suggest)",
+		]);
+	});
+
+	// A read can only cost a launch time. The suggestion needs both sources and
+	// the refusal of a running name the registry; nothing else asks for either.
+	test("the record and the registry are read only for what needs them", () => {
+		for (const [overrides, expected] of [
+			[{}, ["running", "recorded"]],
+			[{ requestedName: "forge-1005" }, ["running"]],
+			[{ mode: "print", requestedName: "forge-1005" }, ["running"]],
+			[{ requestedName: "invalid" }, []],
+			[{ mode: "print" }, []],
+			[{ passthrough: ["-c"] }, []],
+			[{ passthrough: ["-n", "forge-1005"] }, []],
+			[{ backend: "claude" }, []],
+			[{ backend: "codex" }, []],
+		] as [Parameters<typeof naming>[0], string[]][]) {
+			const reads: string[] = [];
+			naming({
+				backend: "antigravity",
+				runningNames: () => {
+					reads.push("running");
+					return new Set();
+				},
+				recordedNames: () => {
+					reads.push("recorded");
+					return [];
+				},
+				...overrides,
+			});
+			expect({ overrides, reads }).toEqual({ overrides, reads: expected });
+		}
+	});
+
+	test("agy refuses a name after the separator and says where it goes", () => {
 		for (const [requestedName, passthrough] of [
-			["forge-1005", []],
-			["", []],
 			[undefined, ["-n", "forge-1005"]],
 			[undefined, ["-n"]],
 			[undefined, ["--name=forge-1005"]],
 			[undefined, ["-name", "forge-1005"]],
+			["forge-1005", ["-n", "forge-1005"]],
 		] as const)
 			for (const mode of ["interactive", "print"] as const)
 				expect(
@@ -370,7 +502,7 @@ describe("sessionNameFor", () => {
 					kind: "new",
 					headerLines: [],
 					error:
-						"agy takes no session name at launch; start the session and rename it inside agy",
+						"agy takes no session name after --; give it to the launcher as -n <name> before --",
 				});
 	});
 
@@ -386,4 +518,116 @@ describe("sessionNameFor", () => {
 				"session name must start with a letter and contain at least one hyphen-separated letters-or-digits segment",
 		});
 	});
+});
+
+describe("recordedNames", () => {
+	const UPDATED = "Updated: 2026-10-05 09:00, forge-1005\n";
+	const CHECKPOINT = JSON.stringify({
+		schema: 1,
+		revision: 1,
+		written: "2026-10-05T09:00:00+00:00",
+		session: "forge-1005b",
+		snapshot: "checkpoints/CURRENT.r1",
+		journal: { from: null, to: null, count: 0 },
+		files: {
+			"CURRENT.md": null,
+			"MEMORY.md": null,
+			"docs/INDEX.md": null,
+			"pending.md": null,
+			"charter.md": null,
+		},
+		evidence: {},
+	});
+	const LIMIT = 1024 * 1024;
+
+	/** The names in a record of these two files, at the end of a size if given. */
+	function names(size?: number): string[] {
+		const pad = (text: string) => text.padStart(size ?? 0, "\n");
+		const tree = makeTree({
+			"CURRENT.md": pad(UPDATED),
+			"checkpoint.json": pad(CHECKPOINT),
+		});
+		try {
+			return recordedNames(tree.root);
+		} finally {
+			tree.cleanup();
+		}
+	}
+
+	test("a file over 1 MiB adds no names", () => {
+		expect(names()).toEqual(["forge-1005", "forge-1005b"]);
+		expect(names(LIMIT)).toEqual(["forge-1005", "forge-1005b"]);
+		expect(names(LIMIT + 1)).toEqual([]);
+	});
+
+	// The pattern that reads the line takes time cubed in a run of spaces it
+	// cannot match past, here at U+2028: 4000 of them take ten seconds. A name
+	// that long is no name a launch would suggest.
+	test("an Updated: line over 500 characters adds no name and takes no time", () => {
+		const named = (line: string) => {
+			const tree = makeTree({
+				"CURRENT.md": `${line}\n\n## Live sessions\n- forge-1005c: agy\n`,
+			});
+			try {
+				return recordedNames(tree.root);
+			} finally {
+				tree.cleanup();
+			}
+		};
+		const start = performance.now();
+		expect(
+			named(`Updated: 2026-10-05 09:00, ${" ".repeat(4000)}\u2028x`),
+		).toEqual(["forge-1005c"]);
+		expect(performance.now() - start).toBeLessThan(1000);
+		const line = "Updated: 2026-10-05 09:00, forge-1005";
+		expect(named(line.padEnd(500))).toEqual(["forge-1005c", "forge-1005"]);
+		expect(named(line.padEnd(501))).toEqual(["forge-1005c"]);
+		// Any other long line still opens or closes what it does for every reader.
+		const closing = "```".padEnd(501);
+		expect(named(`\`\`\`\nexample\n${closing}\n${line}`)).toEqual([
+			"forge-1005c",
+			"forge-1005",
+		]);
+		expect(named(`${"## Items".padEnd(501)}\n${line}`)).toEqual([
+			"forge-1005c",
+		]);
+	});
+
+	// A FIFO without a writer would hold a launch forever, so the read runs in a
+	// process that can be stopped.
+	test("a symlink, a directory and a FIFO add no names and hold nothing up", () => {
+		const script = `import { recordedNames } from ${JSON.stringify(join(import.meta.dir, "session-name.ts"))}; console.log(JSON.stringify(recordedNames(process.argv.at(-1))));`;
+		for (const [file, other, kept] of [
+			["CURRENT.md", "checkpoint.json", "forge-1005b"],
+			["checkpoint.json", "CURRENT.md", "forge-1005"],
+		] as const)
+			for (const kind of ["symlink", "directory", "fifo"]) {
+				const tree = makeTree({
+					[other]: other === "CURRENT.md" ? UPDATED : CHECKPOINT,
+				});
+				try {
+					const path = join(tree.root, file);
+					if (kind === "directory") mkdirSync(path);
+					else if (kind === "fifo")
+						expect(spawnSync("mkfifo", [path]).status).toBe(0);
+					else {
+						const target = join(tree.root, "target");
+						writeFileSync(target, file === "CURRENT.md" ? UPDATED : CHECKPOINT);
+						symlinkSync(target, path);
+					}
+					const run = spawnSync(
+						process.execPath,
+						["-e", script, "--", tree.root],
+						{ encoding: "utf8", timeout: 4000 },
+					);
+					expect({ file, kind, out: run.stdout }).toEqual({
+						file,
+						kind,
+						out: `${JSON.stringify([kept])}\n`,
+					});
+				} finally {
+					tree.cleanup();
+				}
+			}
+	}, 30_000);
 });

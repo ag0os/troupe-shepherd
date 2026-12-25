@@ -1,11 +1,16 @@
 import type { Config } from "./config";
 import { sessionPrefixFor } from "./session-name";
-import { claudeRegistry, codexIndex, type ToolEnv } from "./sessions";
+import {
+	claudeRegistry,
+	codexIndex,
+	type Running,
+	type ToolEnv,
+} from "./sessions";
 import { ownsDirectory, type Workspace } from "./tree";
 
 /** The session that ran a tool command, as its harness reports it. */
 export type Caller = {
-	harness: "claude" | "codex" | null;
+	harness: Running["harness"] | null;
 	id: string | null;
 	name: string | null;
 	role: "shepherd" | "other" | "none";
@@ -14,6 +19,80 @@ export type Caller = {
 
 const AMBIGUOUS_CALLER =
 	"both CLAUDE_PID and CODEX_THREAD_ID are set; pass --session";
+
+const AGY_UNNAMED = "agy sessions state their name with --session";
+
+/** The variables each harness gives its shell to say which session it is. */
+const SESSION_VARIABLES: Record<Running["harness"], readonly string[]> = {
+	claude: ["CLAUDE_PID", "CLAUDE_CODE_SESSION_ID"],
+	codex: ["CODEX_THREAD_ID"],
+	// In a subagent the root is the parent's conversation, so it comes first.
+	antigravity: [
+		"ANTIGRAVITY_ROOT_CONVERSATION_ID",
+		"ANTIGRAVITY_CONVERSATION_ID",
+	],
+};
+
+/**
+ * Blanks for the session variables a launch on `backend` would hand down from
+ * another harness, so the new session is not taken for the one it was started
+ * from. Only those that are set. Between Claude and Codex none is blanked.
+ */
+export function blankedVariables(
+	backend: Running["harness"],
+	env: ToolEnv["env"],
+): Record<string, string> {
+	const foreign =
+		backend === "antigravity"
+			? [...SESSION_VARIABLES.claude, ...SESSION_VARIABLES.codex]
+			: SESSION_VARIABLES.antigravity;
+	return Object.fromEntries(
+		foreign.filter((name) => env[name]).map((name) => [name, ""]),
+	);
+}
+
+/**
+ * The caller when agy's variables are set, else undefined. A program started
+ * from an agy shell inherits them, so beside another harness's they do not say
+ * which session is calling: the caller is then nobody, whether or not the
+ * other session can be found. A blank variable is not set.
+ */
+function agyCaller({ env }: ToolEnv): Caller | undefined {
+	const set = (name: string) => Boolean(env[name]?.trim());
+	const variable = SESSION_VARIABLES.antigravity.find(set);
+	const id = variable && env[variable];
+	if (!id) return undefined;
+	const others = [
+		...(SESSION_VARIABLES.claude.some(set) ? ["Claude"] : []),
+		...(SESSION_VARIABLES.codex.some(set) ? ["Codex"] : []),
+	];
+	if (others.length > 0)
+		return {
+			harness: null,
+			id: null,
+			name: null,
+			role: "none",
+			reason: `session variables of ${others.join(", ")} and Antigravity are set; pass --session`,
+		};
+	return {
+		harness: "antigravity",
+		id,
+		name: null,
+		role: "other",
+		reason: AGY_UNNAMED,
+	};
+}
+
+/**
+ * An agy conversation id for a line of text, cut to `length`. It comes from the
+ * environment as it is, so a value that is no id is not printed: a newline in
+ * it would start a line of its own.
+ */
+export function shownConversation(id: string | null, length?: number): string {
+	return id && /^[A-Za-z0-9-]{1,64}$/.test(id)
+		? id.slice(0, length)
+		: "(unreadable id)";
+}
 
 type ClaudeCaller = {
 	id: string;
@@ -48,10 +127,11 @@ function claudeCaller(toolEnv: ToolEnv): ClaudeCaller | undefined {
 }
 
 /**
- * The calling session: Claude through its registry entry for CLAUDE_PID,
- * else Codex through CODEX_THREAD_ID and its index, else none. Its role is
- * "shepherd" when its name carries the workspace prefix and, for Claude, its
- * registry directory is the workspace's.
+ * The calling session: Antigravity by its conversation id, always unnamed,
+ * else Claude through its registry entry for CLAUDE_PID, else Codex through
+ * CODEX_THREAD_ID and its index, else none. Its role is "shepherd" when its
+ * name carries the workspace prefix and, for Claude, its registry directory is
+ * the workspace's.
  */
 export function callerSession(
 	toolEnv: ToolEnv,
@@ -59,6 +139,8 @@ export function callerSession(
 	config: Config,
 	hasChildren: boolean,
 ): Caller {
+	const agy = agyCaller(toolEnv);
+	if (agy) return agy;
 	const claude = claudeCaller(toolEnv);
 	const thread = toolEnv.env.CODEX_THREAD_ID || undefined;
 	if (claude && thread)

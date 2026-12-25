@@ -68,6 +68,7 @@ import type {
 	PrepareContext,
 	PrepareResult,
 } from "troupe";
+import { blankedVariables } from "../lib/shepherd/caller";
 import {
 	codexDefaults,
 	passthroughModelToken,
@@ -87,7 +88,11 @@ import {
 import { dispatchPackageTool } from "../lib/shepherd/dispatch";
 import { detectHost, type Host, hostFromEnv } from "../lib/shepherd/host";
 import type { PackageRecord } from "../lib/shepherd/package-resolution";
-import { sessionNameFor } from "../lib/shepherd/session-name";
+import {
+	recordedNames,
+	sessionNameFor,
+	smallFile,
+} from "../lib/shepherd/session-name";
 import {
 	claudeSessions,
 	codexThreadNames,
@@ -337,11 +342,16 @@ export function prepare(
 		};
 	}
 	const { backend } = ctx;
-	const claude = ctx.backend === "claude" ? claudeSessions(toolEnv) : undefined;
+	const claudeNames = (read?: typeof smallFile) => {
+		const claude = claudeSessions(toolEnv, read);
+		return new Set(
+			claude.available ? claude.sessions.map(({ name }) => name) : [],
+		);
+	};
 	const takenNames =
-		claude?.available === true
-			? new Set(claude.sessions.map(({ name }) => name))
-			: ctx.backend === "codex"
+		backend === "claude"
+			? claudeNames()
+			: backend === "codex"
 				? new Set(codexThreadNames(toolEnv, config).values())
 				: new Set<string>();
 	const naming = sessionNameFor({
@@ -355,6 +365,8 @@ export function prepare(
 		now: toolEnv.now,
 		hasChildren: findChildWorkspaces(ctx.cwd).length > 0,
 		takenNames,
+		runningNames: () => claudeNames(smallFile),
+		recordedNames: () => recordedNames(join(ctx.cwd, STATE_DIR)),
 	});
 	if (naming.error) {
 		return {
@@ -469,7 +481,10 @@ export function prepare(
 			...(defaults?.effort !== undefined ? { effort: defaults.effort } : {}),
 			// Which workspace authorizes a package run started from this session
 			// (D11). It authorizes only: every child process inherits it.
-			env: { SHEPHERD_WORKSPACE: ctx.cwd },
+			env: {
+				SHEPHERD_WORKSPACE: ctx.cwd,
+				...blankedVariables(backend, toolEnv.env),
+			},
 			...(beforeRunMessages.length > 0 ? { beforeRunMessages } : {}),
 		};
 	};

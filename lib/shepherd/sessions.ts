@@ -148,8 +148,14 @@ export type RegistryResult =
 	| { available: true; sessions: RegistryEntry[] }
 	| { available: false; reason: string };
 
-/** Entries of the Claude session registry whose process is alive, named or not. */
-export function claudeRegistry(toolEnv: ToolEnv): RegistryResult {
+/**
+ * Entries of the Claude session registry whose process is alive, named or not.
+ * An entry is read with `read`, and skipped when that gives no JSON.
+ */
+export function claudeRegistry(
+	toolEnv: ToolEnv,
+	read: (file: string) => string = text,
+): RegistryResult {
 	const dir = join(toolEnv.home, ".claude", "sessions");
 	if (!existsSync(dir)) {
 		return { available: false, reason: "Claude session registry not found" };
@@ -168,7 +174,7 @@ export function claudeRegistry(toolEnv: ToolEnv): RegistryResult {
 	for (const file of files) {
 		if (!/^\d+\.json$/.test(file)) continue;
 		try {
-			const entry = JSON.parse(text(join(dir, file))) as Record<
+			const entry = JSON.parse(read(join(dir, file))) as Record<
 				string,
 				unknown
 			>;
@@ -214,8 +220,11 @@ export function namedSessions(registry: RegistryResult): AdapterResult {
 }
 
 /** Live Claude sessions from the harness registry. */
-export function claudeSessions(toolEnv: ToolEnv): AdapterResult {
-	return namedSessions(claudeRegistry(toolEnv));
+export function claudeSessions(
+	toolEnv: ToolEnv,
+	read?: (file: string) => string,
+): AdapterResult {
+	return namedSessions(claudeRegistry(toolEnv, read));
 }
 
 /** Newest Claude transcript modification time for sessions launched in cwd. */
