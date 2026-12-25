@@ -164,7 +164,12 @@ export function smallFile(path: string): string {
 export function recordedNames(state: string): string[] {
 	const text = smallFile(join(state, "CURRENT.md"));
 	const read = parseCheckpoint(smallFile(join(state, "checkpoint.json")));
-	const short = text.split("\n").filter((line) => line.length <= LINE_LIMIT);
+	// Only `Updated:` lines go: any other may open or close a fence or a section.
+	const short = text
+		.split("\n")
+		.filter(
+			(line) => line.length <= LINE_LIMIT || !line.startsWith("Updated:"),
+		);
 	return [
 		...listedSessions(text).map(({ name }) => name),
 		updatedName(short.join("\n")),

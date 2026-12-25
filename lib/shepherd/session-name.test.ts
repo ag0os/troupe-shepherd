@@ -582,6 +582,15 @@ describe("recordedNames", () => {
 		const line = "Updated: 2026-10-05 09:00, forge-1005";
 		expect(named(line.padEnd(500))).toEqual(["forge-1005c", "forge-1005"]);
 		expect(named(line.padEnd(501))).toEqual(["forge-1005c"]);
+		// Any other long line still opens or closes what it does for every reader.
+		const closing = "```".padEnd(501);
+		expect(named(`\`\`\`\nexample\n${closing}\n${line}`)).toEqual([
+			"forge-1005c",
+			"forge-1005",
+		]);
+		expect(named(`${"## Items".padEnd(501)}\n${line}`)).toEqual([
+			"forge-1005c",
+		]);
 	});
 
 	// A FIFO without a writer would hold a launch forever, so the read runs in a
