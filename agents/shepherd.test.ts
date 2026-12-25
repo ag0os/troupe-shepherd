@@ -2542,7 +2542,7 @@ describe("the Antigravity backend", () => {
 			"home/.claude/sessions/3.json": entry(3, "workspace-1005c").padEnd(
 				1024 * 1024 + 1,
 			),
-			"home/linked.json": entry(4, "workspace-1005c"),
+			"home/linked.json": entry(4, "workspace-1005d"),
 		});
 		try {
 			const registry = join(tree.root, "home/.claude/sessions");
@@ -2567,15 +2567,16 @@ describe("the Antigravity backend", () => {
 					{ encoding: "utf8", timeout: 10_000 },
 				).stdout;
 			// The bounds are agy's: Claude's default name avoids all four.
-			expect(launch("claude")).toContain('"sessionName":"workspace-1005d"');
+			expect(launch("claude")).toContain('"sessionName":"workspace-1005e"');
 			expect(spawnSync("mkfifo", [join(registry, "6.json")]).status).toBe(0);
 			expect(launch("antigravity")).toContain("suggested workspace-1005c)");
 			expect(launch("antigravity", "workspace-1005b")).toContain(
 				"session name workspace-1005b is already running",
 			);
-			expect(launch("antigravity", "workspace-1005c")).toContain(
-				"- Session name: workspace-1005c (set by the launcher). ",
-			);
+			for (const name of ["workspace-1005c", "workspace-1005d"])
+				expect(launch("antigravity", name)).toContain(
+					`- Session name: ${name} (set by the launcher). `,
+				);
 		} finally {
 			tree.cleanup();
 		}
