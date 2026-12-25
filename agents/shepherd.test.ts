@@ -8,6 +8,7 @@ import {
 	spyOn,
 	test,
 } from "bun:test";
+import { spawnSync } from "node:child_process";
 import {
 	existsSync,
 	lstatSync,
@@ -36,7 +37,9 @@ import { executeAgent, previewAgent } from "troupe/runtime";
 import { installFakeClis, readRecords } from "troupe/testing";
 import { runDoctor } from "../lib/shepherd/doctor";
 import { parseModule } from "../lib/shepherd/module-format";
+import * as sessionName from "../lib/shepherd/session-name";
 import type { ToolEnv } from "../lib/shepherd/sessions";
+import * as sessions from "../lib/shepherd/sessions";
 import { fakeToolEnv, makeTree } from "../lib/shepherd/test-support";
 import { shepherdDefinition } from "../scripts/shepherd-definition";
 import * as shepherd from "./shepherd";
@@ -2490,6 +2493,92 @@ describe("the Antigravity backend", () => {
 		expect(launchBeside([], record, "codex")).toContain(
 			"suggested workspace-1005,",
 		);
+	});
+
+	// A read that is not needed can only hold a launch up.
+	test("a launch reads the record and the registry only for what needs them", () => {
+		const { cwd } = build("plain");
+		const record = spyOn(sessionName, "recordedNames");
+		const registry = spyOn(sessions, "claudeSessions");
+		const reads = (
+			overrides: Partial<PrepareContext>,
+			backend: Backend = "antigravity",
+		) => {
+			record.mockClear();
+			registry.mockClear();
+			const ctx = context(backend, cwd, overrides);
+			shepherd.prepare(ctx, testToolEnv(ctx));
+			return [record.mock.calls.length, registry.mock.calls.length];
+		};
+		try {
+			const print = { mode: "print", args: ["hi"] } as const;
+			const name = { flags: { name: "forge-1002" } };
+			const resume = { passthrough: ["--conversation", "id"] };
+			expect(reads({})).toEqual([1, 1]);
+			expect(reads(name)).toEqual([0, 1]);
+			expect(reads({ ...print, ...name })).toEqual([0, 1]);
+			expect(reads(print)).toEqual([0, 0]);
+			expect(reads(resume)).toEqual([0, 0]);
+			expect(reads({ ...print, ...resume })).toEqual([0, 0]);
+			expect(reads({}, "claude")).toEqual([0, 1]);
+			expect(reads({}, "codex")).toEqual([0, 0]);
+		} finally {
+			record.mockRestore();
+			registry.mockRestore();
+		}
+	});
+
+	// A FIFO without a writer would hold the launch forever, so it runs in a
+	// process that can be stopped. Every entry's process counts as alive.
+	test("an agy launch skips registry entries that are not small regular files", () => {
+		const entry = (pid: number, name: string) =>
+			JSON.stringify({ pid, name, cwd: "/elsewhere" });
+		const tree = makeTree({
+			"workspace/.shepherd/charter.md": "# Charter\n",
+			"home/.claude/sessions/1.json": entry(1, "workspace-1005"),
+			"home/.claude/sessions/2.json": entry(2, "workspace-1005b").padEnd(
+				1024 * 1024,
+			),
+			"home/.claude/sessions/3.json": entry(3, "workspace-1005c").padEnd(
+				1024 * 1024 + 1,
+			),
+			"home/linked.json": entry(4, "workspace-1005c"),
+		});
+		try {
+			const registry = join(tree.root, "home/.claude/sessions");
+			symlinkSync(
+				join(tree.root, "home/linked.json"),
+				join(registry, "4.json"),
+			);
+			mkdirSync(join(registry, "5.json"));
+			const script = `
+				import { prepare } from ${JSON.stringify(EXTENSION_FILE)};
+				const [root, backend, name] = process.argv.slice(-3);
+				const cwd = root + "/workspace";
+				const now = new Date(2026, 9, 5, 9);
+				console.log(JSON.stringify(prepare(
+					{ flags: name === "none" ? {} : { name }, args: [], passthrough: [], cwd, backend, mode: "interactive", preview: true },
+					{ cwd, home: root + "/home", env: {}, now, clock: () => now, pidAlive: () => true },
+				)));`;
+			const launch = (backend: Backend, name = "none") =>
+				spawnSync(
+					process.execPath,
+					["-e", script, "--", tree.root, backend, name],
+					{ encoding: "utf8", timeout: 10_000 },
+				).stdout;
+			// The bounds are agy's: Claude's default name avoids all four.
+			expect(launch("claude")).toContain('"sessionName":"workspace-1005d"');
+			expect(spawnSync("mkfifo", [join(registry, "6.json")]).status).toBe(0);
+			expect(launch("antigravity")).toContain("suggested workspace-1005c)");
+			expect(launch("antigravity", "workspace-1005b")).toContain(
+				"session name workspace-1005b is already running",
+			);
+			expect(launch("antigravity", "workspace-1005c")).toContain(
+				"- Session name: workspace-1005c (set by the launcher). ",
+			);
+		} finally {
+			tree.cleanup();
+		}
 	});
 
 	test("a prompt that looks like a name flag launches", async () => {

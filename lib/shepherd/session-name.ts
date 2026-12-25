@@ -17,10 +17,10 @@ export type SessionNameOptions = {
 	sessionPrefix?: string;
 	now: Date;
 	hasChildren: boolean;
-	/** Names a default or suggested name avoids. */
+	/** Names Claude's default and Codex's suggested name avoid. */
 	takenNames: ReadonlySet<string>;
-	/** Names of live sessions, which an agy launch may not take. */
-	runningNames: ReadonlySet<string>;
+	/** Reads the names of live sessions, which an agy launch may not take. */
+	runningNames: () => ReadonlySet<string>;
 	/** Reads the names in the record, which agy's suggested name also avoids. */
 	recordedNames: () => readonly string[];
 };
@@ -124,14 +124,20 @@ export function defaultSessionName(
 	return `${prefix}-${twoDigits(now.getMonth() + 1)}${twoDigits(now.getDate())}`;
 }
 
-/** The largest record file a launch reads for names. */
-const RECORD_LIMIT = 1024 * 1024;
+/** The largest file an agy launch reads for names. */
+const FILE_LIMIT = 1024 * 1024;
 
 /**
- * The text of a regular file of at most RECORD_LIMIT bytes, else none. Opened
+ * The longest line it takes the `Updated:` name from. The pattern that reads it
+ * takes time cubed in a long run of spaces.
+ */
+const LINE_LIMIT = 500;
+
+/**
+ * The text of a regular file of at most FILE_LIMIT bytes, else none. Opened
  * without following a symlink or waiting for a FIFO's writer.
  */
-function smallFile(path: string): string {
+export function smallFile(path: string): string {
 	let fd: number | undefined;
 	try {
 		fd = openSync(
@@ -139,7 +145,7 @@ function smallFile(path: string): string {
 			constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
 		);
 		const stat = fstatSync(fd);
-		if (!stat.isFile() || stat.size > RECORD_LIMIT) return "";
+		if (!stat.isFile() || stat.size > FILE_LIMIT) return "";
 		const bytes = Buffer.alloc(stat.size);
 		return bytes.toString("utf8", 0, readSync(fd, bytes));
 	} catch {
@@ -152,14 +158,16 @@ function smallFile(path: string): string {
 /**
  * The session names a workspace's record holds: CURRENT's Live sessions,
  * retired ones too, its `Updated:` line and the checkpoint's writer. A file
- * that is missing, too large, not a regular one or not readable adds none.
+ * that is missing, too large, not a regular one or not readable adds none, and
+ * neither does an `Updated:` line over LINE_LIMIT characters.
  */
 export function recordedNames(state: string): string[] {
 	const text = smallFile(join(state, "CURRENT.md"));
 	const read = parseCheckpoint(smallFile(join(state, "checkpoint.json")));
+	const short = text.split("\n").filter((line) => line.length <= LINE_LIMIT);
 	return [
 		...listedSessions(text).map(({ name }) => name),
-		updatedName(text),
+		updatedName(short.join("\n")),
 		read.status === "ok" ? read.checkpoint.session : undefined,
 	].filter((name) => typeof name === "string");
 }
@@ -225,7 +233,7 @@ function agyNaming(
 	if (name === undefined) {
 		if (options.mode !== "interactive") return { kind, headerLines: [] };
 		const takenNames = new Set([
-			...options.takenNames,
+			...options.runningNames(),
 			...options.recordedNames(),
 		]);
 		const free = freeName({ ...options, takenNames });
@@ -241,7 +249,7 @@ function agyNaming(
 	}
 	const error = validateRequestedName(name);
 	if (error) return refuse(error);
-	if (options.runningNames.has(name))
+	if (options.runningNames().has(name))
 		return refuse(
 			`session name ${name} is already running; choose another or end that session first`,
 		);

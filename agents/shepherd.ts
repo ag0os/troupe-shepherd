@@ -88,7 +88,11 @@ import {
 import { dispatchPackageTool } from "../lib/shepherd/dispatch";
 import { detectHost, type Host, hostFromEnv } from "../lib/shepherd/host";
 import type { PackageRecord } from "../lib/shepherd/package-resolution";
-import { recordedNames, sessionNameFor } from "../lib/shepherd/session-name";
+import {
+	recordedNames,
+	sessionNameFor,
+	smallFile,
+} from "../lib/shepherd/session-name";
 import {
 	claudeSessions,
 	codexThreadNames,
@@ -338,14 +342,18 @@ export function prepare(
 		};
 	}
 	const { backend } = ctx;
-	const claude = backend === "codex" ? undefined : claudeSessions(toolEnv);
-	const runningNames = new Set(
-		claude?.available ? claude.sessions.map(({ name }) => name) : [],
-	);
+	const claudeNames = (read?: typeof smallFile) => {
+		const claude = claudeSessions(toolEnv, read);
+		return new Set(
+			claude.available ? claude.sessions.map(({ name }) => name) : [],
+		);
+	};
 	const takenNames =
-		backend === "codex"
-			? new Set(codexThreadNames(toolEnv, config).values())
-			: runningNames;
+		backend === "claude"
+			? claudeNames()
+			: backend === "codex"
+				? new Set(codexThreadNames(toolEnv, config).values())
+				: new Set<string>();
 	const naming = sessionNameFor({
 		backend: ctx.backend,
 		passthrough: ctx.passthrough,
@@ -357,7 +365,7 @@ export function prepare(
 		now: toolEnv.now,
 		hasChildren: findChildWorkspaces(ctx.cwd).length > 0,
 		takenNames,
-		runningNames,
+		runningNames: () => claudeNames(smallFile),
 		recordedNames: () => recordedNames(join(ctx.cwd, STATE_DIR)),
 	});
 	if (naming.error) {

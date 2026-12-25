@@ -23,7 +23,7 @@ function naming(
 		sessionPrefix: string;
 		hasChildren: boolean;
 		takenNames: Set<string>;
-		runningNames: Set<string>;
+		runningNames: () => Set<string>;
 		recordedNames: () => string[];
 	}> = {},
 ) {
@@ -35,7 +35,7 @@ function naming(
 		now,
 		hasChildren: false,
 		takenNames: new Set(),
-		runningNames: new Set(),
+		runningNames: () => new Set(),
 		recordedNames: () => [],
 		...overrides,
 	});
@@ -362,7 +362,7 @@ describe("sessionNameFor", () => {
 					mode,
 					requestedName: "forge-1005",
 					// Listed in the record is not running: a name may be taken over.
-					takenNames: new Set(["forge-1005"]),
+					recordedNames: () => ["forge-1005"],
 				}),
 			).toEqual({
 				kind: "new",
@@ -386,7 +386,7 @@ describe("sessionNameFor", () => {
 
 	// Claude's launches are as they were: only agy's are refused for it.
 	test("agy refuses a launch name that is already running", () => {
-		const runningNames = new Set(["forge-1005"]);
+		const runningNames = () => new Set(["forge-1005"]);
 		for (const mode of ["interactive", "print"] as const)
 			expect(
 				naming({
@@ -419,7 +419,10 @@ describe("sessionNameFor", () => {
 			[["forge-1005"], "forge-1005b"],
 		] as const)
 			expect(
-				naming({ backend: "antigravity", takenNames: new Set(taken) }),
+				naming({
+					backend: "antigravity",
+					runningNames: () => new Set(taken),
+				}),
 			).toEqual({
 				kind: "new",
 				headerLines: [
@@ -437,7 +440,7 @@ describe("sessionNameFor", () => {
 		const line = (names: string[]) =>
 			naming({
 				backend: "antigravity",
-				takenNames: new Set(names.slice(0, 5)),
+				runningNames: () => new Set(names.slice(0, 5)),
 				recordedNames: () => names.slice(5),
 			}).headerLines;
 		expect(line(suffixed)).toEqual([
@@ -448,27 +451,35 @@ describe("sessionNameFor", () => {
 		]);
 	});
 
-	// Reading the record can only cost a launch time, so nothing but the
-	// suggestion asks for it.
-	test("the record is read for agy's suggestion alone", () => {
-		let reads = 0;
-		const recordedNames = () => {
-			reads++;
-			return [];
-		};
-		for (const overrides of [
-			{ requestedName: "forge-1005" },
-			{ requestedName: "invalid" },
-			{ mode: "print" },
-			{ passthrough: ["-c"] },
-			{ passthrough: ["-n", "forge-1005"] },
-			{ backend: "claude" },
-			{ backend: "codex" },
-		] as Parameters<typeof naming>[0][])
-			naming({ backend: "antigravity", recordedNames, ...overrides });
-		expect(reads).toBe(0);
-		naming({ backend: "antigravity", recordedNames });
-		expect(reads).toBe(1);
+	// A read can only cost a launch time. The suggestion needs both sources and
+	// the refusal of a running name the registry; nothing else asks for either.
+	test("the record and the registry are read only for what needs them", () => {
+		for (const [overrides, expected] of [
+			[{}, ["running", "recorded"]],
+			[{ requestedName: "forge-1005" }, ["running"]],
+			[{ mode: "print", requestedName: "forge-1005" }, ["running"]],
+			[{ requestedName: "invalid" }, []],
+			[{ mode: "print" }, []],
+			[{ passthrough: ["-c"] }, []],
+			[{ passthrough: ["-n", "forge-1005"] }, []],
+			[{ backend: "claude" }, []],
+			[{ backend: "codex" }, []],
+		] as [Parameters<typeof naming>[0], string[]][]) {
+			const reads: string[] = [];
+			naming({
+				backend: "antigravity",
+				runningNames: () => {
+					reads.push("running");
+					return new Set();
+				},
+				recordedNames: () => {
+					reads.push("recorded");
+					return [];
+				},
+				...overrides,
+			});
+			expect({ overrides, reads }).toEqual({ overrides, reads: expected });
+		}
 	});
 
 	test("agy refuses a name after the separator and says where it goes", () => {
@@ -529,9 +540,9 @@ describe("recordedNames", () => {
 	});
 	const LIMIT = 1024 * 1024;
 
-	/** The names in a record of these two files, padded to a size if given. */
+	/** The names in a record of these two files, at the end of a size if given. */
 	function names(size?: number): string[] {
-		const pad = (text: string) => text.padEnd(size ?? 0, "\n");
+		const pad = (text: string) => text.padStart(size ?? 0, "\n");
 		const tree = makeTree({
 			"CURRENT.md": pad(UPDATED),
 			"checkpoint.json": pad(CHECKPOINT),
@@ -547,6 +558,30 @@ describe("recordedNames", () => {
 		expect(names()).toEqual(["forge-1005", "forge-1005b"]);
 		expect(names(LIMIT)).toEqual(["forge-1005", "forge-1005b"]);
 		expect(names(LIMIT + 1)).toEqual([]);
+	});
+
+	// The pattern that reads the line takes time cubed in a run of spaces it
+	// cannot match past, here at U+2028: 4000 of them take ten seconds. A name
+	// that long is no name a launch would suggest.
+	test("an Updated: line over 500 characters adds no name and takes no time", () => {
+		const named = (line: string) => {
+			const tree = makeTree({
+				"CURRENT.md": `${line}\n\n## Live sessions\n- forge-1005c: agy\n`,
+			});
+			try {
+				return recordedNames(tree.root);
+			} finally {
+				tree.cleanup();
+			}
+		};
+		const start = performance.now();
+		expect(
+			named(`Updated: 2026-10-05 09:00, ${" ".repeat(4000)}\u2028x`),
+		).toEqual(["forge-1005c"]);
+		expect(performance.now() - start).toBeLessThan(1000);
+		const line = "Updated: 2026-10-05 09:00, forge-1005";
+		expect(named(line.padEnd(500))).toEqual(["forge-1005c", "forge-1005"]);
+		expect(named(line.padEnd(501))).toEqual(["forge-1005c"]);
 	});
 
 	// A FIFO without a writer would hold a launch forever, so the read runs in a
