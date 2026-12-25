@@ -201,6 +201,13 @@ describe("callerSession", () => {
 			],
 			// Whitespace counts as absent beside agy's variables only.
 			[{ ...CLAUDE, CLAUDE_PID: " " }, true, none],
+			// Claude's own values are compared as they are, padding included.
+			[{ ...CLAUDE, CLAUDE_PID: `${CLAUDE_PID} ` }, true, none],
+			[
+				{ ...CLAUDE, CLAUDE_CODE_SESSION_ID: `${CLAUDE_CODE_SESSION_ID} ` },
+				true,
+				none,
+			],
 			[{ ...CLAUDE, CODEX_THREAD_ID: " " }, true, both],
 			[
 				{ CODEX_THREAD_ID: " " },

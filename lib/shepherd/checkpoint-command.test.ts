@@ -1165,6 +1165,11 @@ test("--session from an agy session names its conversation", async () => {
 			{ ANTIGRAVITY_CONVERSATION_ID: "x)\nwriter: forge-1014" },
 			"agy conversation (unreadable id), unnamed",
 		],
+		// The whole value is judged, not the eight characters that would show.
+		[
+			{ ANTIGRAVITY_CONVERSATION_ID: `${THREAD}_` },
+			"agy conversation (unreadable id), unnamed",
+		],
 		[{ ANTIGRAVITY_CONVERSATION_ID: THREAD, ...THREAD_SET }, "unknown"],
 		[THREAD_SET, "unknown"],
 	] as [Record<string, string>, string][]) {

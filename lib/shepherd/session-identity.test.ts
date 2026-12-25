@@ -294,6 +294,7 @@ describe("acceptance 2: a predecessor listed while another Shepherd runs", () =>
 			[`${IDENTITY_SESSION}\n`, "(unreadable id)"],
 			["\u001b[2Kx", "(unreadable id)"],
 			["a b", "(unreadable id)"],
+			["a_b", "(unreadable id)"],
 		] as const) {
 			const env = {
 				...f.env,
