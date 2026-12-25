@@ -162,6 +162,46 @@ describe("callerSession", () => {
 		});
 	});
 
+	// What each combination of Claude's and Codex's variables answers while agy's
+	// are absent: a harness that is not there, or a stale one, hides no other.
+	test("every combination of Claude and Codex variables, alone, both, empty and stale", () => {
+		const { CLAUDE_PID, CLAUDE_CODE_SESSION_ID } = CLAUDE;
+		const THREAD_SET = { CODEX_THREAD_ID: THREAD };
+		const claude = { harness: "claude", id: SESSION, name: "forge-1015" };
+		const codex = { harness: "codex", id: THREAD, name: "forge-1016" };
+		const none = { harness: null, id: null, name: null };
+		for (const [env, alive, expected] of [
+			[CLAUDE, true, claude],
+			[THREAD_SET, true, codex],
+			[{ ...CLAUDE, ...THREAD_SET }, true, none],
+			[{ ...CLAUDE, CODEX_THREAD_ID: "" }, true, claude],
+			[{ CLAUDE_PID: "", CLAUDE_CODE_SESSION_ID: "" }, true, none],
+			[{ CODEX_THREAD_ID: "" }, true, none],
+			[
+				{ CLAUDE_PID: "", CLAUDE_CODE_SESSION_ID: "", ...THREAD_SET },
+				true,
+				codex,
+			],
+			[{ CLAUDE_PID }, true, none],
+			[{ CLAUDE_CODE_SESSION_ID }, true, none],
+			[{ CLAUDE_PID, ...THREAD_SET }, true, codex],
+			[{ CLAUDE_CODE_SESSION_ID, ...THREAD_SET }, true, codex],
+			[CLAUDE, false, none],
+			[{ ...CLAUDE, ...THREAD_SET }, false, codex],
+			[
+				{ ...CLAUDE, CLAUDE_CODE_SESSION_ID: "another", ...THREAD_SET },
+				true,
+				codex,
+			],
+		] as [Record<string, string>, boolean, Partial<Caller>][])
+			expect(
+				resolve({ name: "forge-1015" }, env, {
+					alive,
+					codexNames: [[THREAD, "forge-1016"]],
+				}),
+			).toMatchObject(expected);
+	});
+
 	test("an empty environment is no caller", () => {
 		expect(resolve({ name: "forge-1015" }, {})).toEqual({
 			harness: null,

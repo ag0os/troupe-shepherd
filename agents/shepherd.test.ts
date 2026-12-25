@@ -2050,6 +2050,80 @@ describe("the whole argv and header of a launch", () => {
 	});
 });
 
+/** Every harness's session id variables, as a shell inside that harness has them. */
+const CLAUDE_IDS = {
+	CLAUDE_PID: "4242",
+	CLAUDE_CODE_SESSION_ID: "claude-session",
+};
+const CODEX_IDS = { CODEX_THREAD_ID: "codex-thread" };
+
+/**
+ * The environment a launch from a shell with `env` hands the harness, without
+ * what every child gets here: PATH, the output file, TMPDIR and the fake's own.
+ */
+async function childEnv(
+	backend: Backend,
+	argv: string[],
+	cwd: string,
+	env: Record<string, string>,
+): Promise<Record<string, string>> {
+	const bin = join(root, `env-${counter++}`);
+	const out = join(bin, "env.txt");
+	mkdirSync(bin);
+	const name = backend === "antigravity" ? "agy" : backend;
+	writeFileSync(
+		join(bin, name),
+		'#!/bin/sh\nexec /usr/bin/env > "$ENV_OUT"\n',
+		{ mode: 0o755 },
+	);
+	const run = await execute(
+		["--backend", backend, ...argv],
+		cwd,
+		{ ...env, HOME: root, PATH: bin, ENV_OUT: out },
+		hostExtension(env),
+	);
+	expect(run.code).toBe(0);
+	const seen: Record<string, string> = {};
+	for (const line of readFileSync(out, "utf8").trimEnd().split("\n")) {
+		const at = line.indexOf("=");
+		seen[line.slice(0, at)] = line.slice(at + 1);
+	}
+	for (const key of [
+		"PATH",
+		"HOME",
+		"ENV_OUT",
+		"FAKE_RECORD",
+		"TMPDIR",
+		"PWD",
+		"OLDPWD",
+		"SHLVL",
+		"_",
+	])
+		delete seen[key];
+	return seen;
+}
+
+describe("the environment a launch hands the harness", () => {
+	// Without agy's id variables a Claude or Codex child gets what the shell had
+	// and SHEPHERD_WORKSPACE, whichever harness that shell ran in.
+	test("claude and codex get the shell's own and the workspace, nothing else", async () => {
+		const { cwd } = build("plain");
+		for (const backend of BACKENDS)
+			for (const env of [
+				{},
+				{ OTHER: "kept" },
+				CLAUDE_IDS,
+				CODEX_IDS,
+				{ ...CLAUDE_IDS, ...CODEX_IDS },
+			] as Record<string, string>[])
+				for (const argv of [["hi"], ["--print", "hi"]])
+					expect(await childEnv(backend, argv, cwd, env)).toEqual({
+						...env,
+						SHEPHERD_WORKSPACE: cwd,
+					});
+	});
+});
+
 /** The arguments Troupe's adapter puts before the passthrough on Antigravity. */
 const agyArgv = (overlay: string) => [
 	"--add-dir",
