@@ -2103,6 +2103,13 @@ async function childEnv(
 	return seen;
 }
 
+/** A resume on each backend, as its own CLI spells it. */
+const RESUME: Record<Backend, string[]> = {
+	claude: ["--", "--resume", "id"],
+	codex: ["--", "resume", "id"],
+	antigravity: ["--", "--conversation", "id"],
+};
+
 describe("the environment a launch hands the harness", () => {
 	// Without agy's id variables a Claude or Codex child gets what the shell had
 	// and SHEPHERD_WORKSPACE, whichever harness that shell ran in.
@@ -2116,7 +2123,7 @@ describe("the environment a launch hands the harness", () => {
 				CODEX_IDS,
 				{ ...CLAUDE_IDS, ...CODEX_IDS },
 			] as Record<string, string>[])
-				for (const argv of [["hi"], ["--print", "hi"]])
+				for (const argv of [["hi"], ["--print", "hi"], RESUME[backend]])
 					expect(await childEnv(backend, argv, cwd, env)).toEqual({
 						...env,
 						SHEPHERD_WORKSPACE: cwd,
@@ -2144,7 +2151,7 @@ describe("the environment a launch hands the harness", () => {
 			["claude", {}, { ANTIGRAVITY_CONVERSATION_ID: "agy-conversation" }],
 			["codex", { ...CLAUDE_IDS, ...CODEX_IDS }, agyIds],
 		] as [Backend, Record<string, string>, Record<string, string>][])
-			for (const argv of [["hi"], ["--print", "hi"]])
+			for (const argv of [["hi"], ["--print", "hi"], RESUME[backend]])
 				expect(
 					await childEnv(backend, argv, cwd, { ...own, ...foreign }),
 				).toEqual({ ...own, ...blank(foreign), SHEPHERD_WORKSPACE: cwd });
@@ -2348,10 +2355,11 @@ describe("the Antigravity backend", () => {
 
 	/**
 	 * What prepare returns in a workspace whose record is `files`, launched on
-	 * 2026-10-05 while the Claude registry runs `running`.
+	 * 2026-10-05 while the Claude registry runs `running`, each a name or an
+	 * entry's own fields.
 	 */
 	function launchBeside(
-		running: string[],
+		running: (string | { name: string; nameSource: string })[],
 		files: Record<string, string>,
 		backend: Backend = "antigravity",
 		flags: Record<string, string> = {},
@@ -2359,9 +2367,13 @@ describe("the Antigravity backend", () => {
 		const tree = makeTree({
 			"workspace/.shepherd/charter.md": "# Charter\n",
 			...Object.fromEntries(
-				running.map((name, index) => [
+				running.map((entry, index) => [
 					`home/.claude/sessions/${index + 100}.json`,
-					JSON.stringify({ pid: index + 100, name, cwd: "/elsewhere" }),
+					JSON.stringify({
+						pid: index + 100,
+						cwd: "/elsewhere",
+						...(typeof entry === "string" ? { name: entry } : entry),
+					}),
 				]),
 			),
 			...Object.fromEntries(
@@ -2445,6 +2457,27 @@ describe("the Antigravity backend", () => {
 		expect(
 			launchBeside(running, {}, "antigravity", { name: "forge-1003" }),
 		).toContain("- Session name: forge-1003 (set by the launcher). ");
+		// A name Claude Code made up is still what that session is shown as.
+		expect(
+			launchBeside(
+				[{ name: "forge-1002", nameSource: "derived" }, "ended-1"],
+				{},
+				"antigravity",
+				{ name: "forge-1002" },
+			),
+		).toBe(refused);
+		// Listed is not running: a name only the record holds may be taken over.
+		expect(
+			launchBeside(
+				[],
+				{
+					"CURRENT.md":
+						"Updated: 2026-10-05 09:00, forge-1002\n\n## Live sessions\n- forge-1002: agy\n",
+				},
+				"antigravity",
+				{ name: "forge-1002" },
+			),
+		).toContain("- Session name: forge-1002 (set by the launcher). ");
 		expect(
 			JSON.parse(launchBeside(running, {}, "claude", { name: "forge-1002" })),
 		).toMatchObject({ sessionName: "forge-1002" });

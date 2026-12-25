@@ -416,7 +416,7 @@ The launcher adds no permission or sandbox flag, rule or setting. Choose the mod
 
 **Its name.** `shepherd --backend antigravity -n <name>` puts the name in the session's header, on every terminal host and in print mode, and nowhere else: agy has no flag for one. The session repeats it with `--session`. The name follows the rules of a Claude name, except that an empty one (`-n ""`) is refused here and counts as no name on Claude. The launcher refuses:
 
-- a name that a live session in the Claude registry has;
+- a name that a live session in the Claude registry has, one Claude Code derived itself included;
 - a name after `--`, on a new launch: it goes before;
 - any name on a resume.
 
