@@ -341,6 +341,7 @@ describe("who may certify under a name (the table of docs/SHEPHERD.md)", () => {
 			expect(f.record()).toEqual(before);
 
 			expect(apply.text).toContain("revision 1");
+			expect(apply.text).toContain("Nothing was written.");
 			expect(apply.text).toContain("never one from the record");
 			expect(apply.text).toContain("ask the user");
 			expect(apply.text).toContain("--claim-name");
@@ -496,6 +497,25 @@ describe("who may certify under a name (the table of docs/SHEPHERD.md)", () => {
 		);
 	});
 
+	// This caller has a name already, so each line must tell the two names apart.
+	test("the stored conversation claims another name, and is told both", async () => {
+		const f = fixture();
+		await f.apply(byAgy);
+		const claim = { env: agy(AGY), session: ANOTHER, claimName: true };
+		// Run without --session, the command would claim the name it has.
+		expect((await f.run(claim)).text).toContain(
+			" --session <your session name> --claim-name",
+		);
+		const { text } = await f.apply(claim);
+		expect(text.split("\n")).toEqual(
+			expect.arrayContaining([
+				`writer: ${ANOTHER} (--session; the calling session is ${STORED})`,
+				`name claimed from revision 1, certified as ${STORED}`,
+				`the name ${ANOTHER} is now tied to this conversation`,
+			]),
+		);
+	});
+
 	// Only the last writer's name is held: a handoff frees the one before it.
 	test("a name from two writers back is free", async () => {
 		const f = fixture();
@@ -540,6 +560,23 @@ describe("the name comes back to the stored conversation", () => {
 		});
 	});
 
+	test("it comes back without the spaces it was stored with", async () => {
+		const f = fixture();
+		await f.apply({ ...byAgy, session: ` ${STORED} ` });
+		expect((await f.apply({ env: agy(AGY) })).code).toBe(0);
+		expect(f.checkpoint().session).toBe(STORED);
+	});
+
+	// A placeholder is no name, so it is not judged as another one.
+	test("a dry run with a placeholder --session is the one without", async () => {
+		const f = fixture();
+		await f.apply(byAgy);
+		const env = agy(AGY);
+		const dry = await f.run({ env, session: "<your session name>" });
+		expect(dry.code).toBe(0);
+		expect(dry).toEqual(await f.run({ env }));
+	});
+
 	// As a Codex name, by the prefix alone.
 	test("a stored name without the workspace's prefix still needs --session", async () => {
 		const f = fixture();
@@ -549,6 +586,10 @@ describe("the name comes back to the stored conversation", () => {
 		expect(applied.code).toBe(1);
 		expect(f.record()).toEqual(before);
 		expect(applied.text).toContain("helper is not this workspace's Shepherd");
+		// With the flag the dry run says so too, not that there is nothing to claim.
+		const claim = await f.run({ env: agy(AGY), claimName: true });
+		expect(claim.code).toBe(1);
+		expect(claim.text).toEndWith(applied.text);
 	});
 
 	// To be offered the last writer's name is to be invited to take it.
