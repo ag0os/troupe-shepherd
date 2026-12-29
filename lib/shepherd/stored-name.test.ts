@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { readCheckpoint } from "./checkpoint";
 import { type CheckpointOptions, runCheckpoint } from "./checkpoint-command";
 import { captureState } from "./checkpoint-write";
+import { withStateLock } from "./lock";
 import { fakeClock, fakeToolEnv, makeTree, testConfig } from "./test-support";
 
 const cleanups: (() => void)[] = [];
@@ -85,16 +86,28 @@ function fixture() {
 		if (read.status !== "ok") throw new Error("no valid checkpoint");
 		return read.checkpoint;
 	};
-	/** Every file of the record with its bytes. */
+	/** Every file of the record with its bytes, a held lock aside. */
 	const record = () =>
 		Object.fromEntries(
 			readdirSync(state, { recursive: true, withFileTypes: true })
 				.filter((entry) => entry.isFile())
 				.map((entry) => join(entry.parentPath, entry.name))
+				.filter((path) => !path.startsWith(join(state, ".state.lock")))
 				.sort()
 				.map((path) => [path, readFileSync(path, "utf8")]),
 		);
-	return { dir, home, state, put, run, apply, text, checkpoint, record };
+	return {
+		dir,
+		home,
+		state,
+		put,
+		toolEnv,
+		run,
+		apply,
+		text,
+		checkpoint,
+		record,
+	};
 }
 
 /** What `checkpoint.json` holds for the fixture's record, its time aside. */
@@ -273,6 +286,7 @@ const refused: Case[] = [
 	],
 	["2: the stored name, an unreadable agy id", byAgy, agy("a b"), STORED],
 	["3: the stored name without an id, agy", byNobody, agy(AGY), STORED],
+	["3: the same, an unreadable agy id", byNobody, agy("a b"), STORED],
 	["3: the same, padded", byNobody, agy(AGY), `${STORED} `],
 	["4: the stored name, Claude", byAgy, CLAUDE, STORED],
 	["4: the stored name, Codex", byAgy, CODEX, STORED],
@@ -330,6 +344,14 @@ describe("who may certify under a name (the table of docs/SHEPHERD.md)", () => {
 			expect(apply.text).toContain("never one from the record");
 			expect(apply.text).toContain("ask the user");
 			expect(apply.text).toContain("--claim-name");
+			// The dry run refuses too, so the flag on the apply alone leads nowhere.
+			expect(apply.text).toContain(
+				"the dry run again and then the apply, both with the flag",
+			);
+			// Only a caller that can store no id meets this at every checkpoint.
+			expect(apply.text.includes("conversation id cannot be read")).toBe(
+				row.includes("unreadable"),
+			);
 			// A finished command would be pasted without the user's yes.
 			expect(apply.text).not.toMatch(
 				/--session \S*\d|--apply|--token|shepherd tool/,
@@ -368,6 +390,110 @@ describe("who may certify under a name (the table of docs/SHEPHERD.md)", () => {
 		expect((await f.run(claim)).text).not.toContain("--session <");
 		expect((await f.apply({ ...claim, ...ACCEPT })).code).toBe(0);
 		expect(f.text()).not.toContain("agyConversation");
+	});
+
+	// It stores no id, so its own checkpoint holds the name against it.
+	test("an agy caller with an unreadable id is refused again after a claim, and told so", async () => {
+		const f = fixture();
+		const caller = { env: agy("a b"), session: STORED };
+		expect((await f.apply(caller)).code).toBe(0);
+		for (const revision of [1, 2]) {
+			const before = f.record();
+			const refusal = await f.apply(caller);
+			expect(refusal.code).toBe(1);
+			expect(refusal.text).toContain(`revision ${revision} holds the name`);
+			expect(refusal.text).toContain(
+				"conversation id cannot be read: this refusal repeats at every checkpoint until it can",
+			);
+			expect(f.record()).toEqual(before);
+			expect((await f.apply({ ...caller, claimName: true })).code).toBe(0);
+		}
+	});
+
+	test("an id matches only when it is equal, the root's before its own", async () => {
+		const root = (id: string, own: string) => ({
+			...agy(own),
+			ANTIGRAVITY_ROOT_CONVERSATION_ID: id,
+		});
+		for (const [env, code] of [
+			[agy(AGY.slice(0, 8)), 1],
+			[agy(`${AGY}0`), 1],
+			[agy(AGY.toUpperCase()), 1],
+			[root(" \t", AGY), 0],
+			[root("a b", AGY), 1],
+			[root(OTHER_AGY, AGY), 1],
+		] as const) {
+			const f = fixture();
+			await f.apply(byAgy);
+			const before = f.record();
+			expect((await f.run({ env, session: STORED })).code).toBe(code);
+			expect((await f.apply({ env, session: STORED })).code).toBe(code);
+			if (code === 1) expect(f.record()).toEqual(before);
+			else expect(f.checkpoint().agyConversation).toBe(AGY);
+		}
+	});
+
+	// Only the identity moves: a new revision would refuse the apply by itself.
+	test("judges the name on disk once the lock is held, not before the wait", async () => {
+		for (const [now, env, code] of [
+			[OTHER_AGY, agy(AGY), 1],
+			[OTHER_AGY, agy(OTHER_AGY), 0],
+		] as const) {
+			const f = fixture();
+			await f.apply(byAgy);
+			let waiting: ReturnType<typeof f.apply> | undefined;
+			let settled = false;
+			let before = {};
+			await withStateLock(f.state, f.toolEnv(NOBODY), async () => {
+				waiting = f.apply({ env, session: STORED });
+				waiting.finally(() => {
+					settled = true;
+				});
+				await new Promise((done) => setTimeout(done, 20));
+				expect(settled).toBe(false);
+				f.put(join(f.state, "checkpoint.json"), f.text().replace(AGY, now));
+				before = f.record();
+			});
+			const applied = await waiting;
+			expect(applied?.code).toBe(code);
+			if (code === 1) {
+				expect(applied?.text).toContain(
+					"this session is not that conversation",
+				);
+				expect(f.record()).toEqual(before);
+			}
+		}
+	});
+
+	test("--claim-name lifts neither a stale token nor unaccepted dropped lines", async () => {
+		const f = await certified(byAgy);
+		const claim = { env: agy(OTHER_AGY), session: STORED, claimName: true };
+		const before = f.record();
+		const dropped = await f.apply(claim);
+		expect(dropped.code).toBe(1);
+		expect(dropped.text).toContain("Preserve this important line");
+		expect(f.record()).toEqual(before);
+		const stale = await f.apply({
+			...claim,
+			...ACCEPT,
+			token: "r1-000000000000",
+		});
+		expect(stale.code).toBe(1);
+		expect(stale.text).toContain("state changed since the dry run");
+		expect(f.record()).toEqual(before);
+	});
+
+	test("the claim line prints the name without the spaces around it", async () => {
+		const f = fixture();
+		await f.apply({ ...byAgy, session: ` ${STORED} ` });
+		const claimed = await f.apply({
+			env: agy(OTHER_AGY),
+			session: STORED,
+			claimName: true,
+		});
+		expect(claimed.text).toContain(
+			`name claimed from revision 1, certified as ${STORED}\n`,
+		);
 	});
 
 	// Only the last writer's name is held: a handoff frees the one before it.
@@ -418,8 +544,10 @@ describe("the name comes back to the stored conversation", () => {
 	test("a stored name without the workspace's prefix still needs --session", async () => {
 		const f = fixture();
 		await f.apply({ env: agy(AGY), session: "helper" });
+		const before = f.record();
 		const applied = await f.apply({ env: agy(AGY) });
 		expect(applied.code).toBe(1);
+		expect(f.record()).toEqual(before);
 		expect(applied.text).toContain("helper is not this workspace's Shepherd");
 	});
 
@@ -427,6 +555,7 @@ describe("the name comes back to the stored conversation", () => {
 	test("no other caller is given the stored name", async () => {
 		const f = fixture();
 		await f.apply(byAgy);
+		const before = f.record();
 		for (const env of [agy(OTHER_AGY), agy("a b"), NOBODY, tangled]) {
 			const dry = await f.run({ env });
 			expect(dry.text).toContain("writer: none (");
@@ -434,6 +563,7 @@ describe("the name comes back to the stored conversation", () => {
 			const applied = await f.apply({ env });
 			expect(applied.code).toBe(1);
 			expect(applied.text).not.toContain(STORED);
+			expect(f.record()).toEqual(before);
 		}
 	});
 
@@ -441,6 +571,7 @@ describe("the name comes back to the stored conversation", () => {
 	test("--claim-name without a name is refused as the unnamed session is", async () => {
 		const f = fixture();
 		await f.apply(byAgy);
+		const before = f.record();
 		const claim = { env: agy(OTHER_AGY), claimName: true };
 		const applied = await f.apply(claim);
 		expect(applied.code).toBe(1);
@@ -448,5 +579,6 @@ describe("the name comes back to the stored conversation", () => {
 		const dry = await f.run(claim);
 		expect(dry.code).toBe(1);
 		expect(dry.text).toEndWith(applied.text);
+		expect(f.record()).toEqual(before);
 	});
 });

@@ -1,5 +1,5 @@
 import { type Caller, isLastWriter, shownConversation } from "./caller";
-import type { Checkpoint } from "./checkpoint";
+import { type Checkpoint, isConversationId } from "./checkpoint";
 
 /**
  * Why the last checkpoint keeps `stated` from the caller, or undefined. Its
@@ -20,10 +20,16 @@ function heldName(
 	if (writer === same) return undefined;
 	if (writer)
 		return `this conversation certified revision ${last.revision} as ${name}, not as ${stated.trim()}`;
-	if (last.agyConversation !== undefined)
-		return `revision ${last.revision} holds the name ${name} for agy conversation ${shownConversation(last.agyConversation, 8)}, and this session is not that conversation`;
-	if (caller.harness !== "antigravity") return undefined;
-	return `revision ${last.revision} holds the name ${name} with no agy conversation stored, so nothing shows that this conversation is that session`;
+	const { agyConversation } = last;
+	const agy = caller.harness === "antigravity";
+	if (agyConversation === undefined && !agy) return undefined;
+	const holds = `revision ${last.revision} holds the name ${name} ${agyConversation === undefined ? "with no agy conversation stored" : `for agy conversation ${shownConversation(agyConversation, 8)}`}`;
+	// Its own checkpoints store no id either, so a claim does not end this.
+	if (agy && !isConversationId(caller.id))
+		return `${holds}, and this session's conversation id cannot be read: this refusal repeats at every checkpoint until it can`;
+	return agyConversation === undefined
+		? `${holds}, so nothing shows that this conversation is that session`
+		: `${holds}, and this session is not that conversation`;
 }
 
 /**
@@ -44,5 +50,5 @@ export function nameRefusal(
 			: undefined;
 	return held === undefined
 		? undefined
-		: `${held}. Nothing was written. A session's name is the one in its header, never one from the record. Read your header again: if it gives another name, certify with that one. If it gives ${stated.trim()}, stop and ask the user whether this session may take the name. Only the user's yes allows --claim-name: journal that yes, run the dry run again and add the flag to the apply. If you cannot ask, report this refusal and do not certify.`;
+		: `${held}. Nothing was written. A session's name is the one in its header, never one from the record. Read your header again: if it gives another name, certify with that one. If it gives ${stated.trim()}, stop and ask the user whether this session may take the name. Only the user's yes allows --claim-name: journal that yes, run the dry run again and then the apply, both with the flag and with any --session you gave. If you cannot ask, report this refusal and do not certify.`;
 }

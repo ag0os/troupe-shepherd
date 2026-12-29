@@ -26,7 +26,7 @@ export type Checkpoint = {
 	revision: number;
 	written: string;
 	session?: string;
-	/** The agy conversation that wrote this checkpoint; absent for any other writer. */
+	/** The agy conversation that wrote this checkpoint; absent for any other writer and for an id that cannot be read. */
 	agyConversation?: string;
 	snapshot: string;
 	journal: {

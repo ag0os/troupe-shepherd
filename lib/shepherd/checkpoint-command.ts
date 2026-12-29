@@ -447,7 +447,7 @@ export async function runCheckpoint(
 				else lines.push(`writer: ${writer}`);
 				if (options.claimName)
 					lines.push(
-						`name claimed from revision ${last?.revision}, certified as ${last?.session}`,
+						`name claimed from revision ${last?.revision}, certified as ${last?.session?.trim()}`,
 					);
 				if (
 					next.agyConversation !== undefined &&
