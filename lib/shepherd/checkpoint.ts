@@ -26,6 +26,8 @@ export type Checkpoint = {
 	revision: number;
 	written: string;
 	session?: string;
+	/** The agy conversation that wrote this checkpoint; absent for any other writer. */
+	agyConversation?: string;
 	snapshot: string;
 	journal: {
 		from: string | null;
@@ -87,6 +89,10 @@ type CheckpointRead =
 	| { status: "none" }
 	| { status: "invalid"; reason: string }
 	| { status: "ok"; checkpoint: Checkpoint };
+/** Whether a value has the shape of an agy conversation id. */
+export function isConversationId(value: unknown): value is string {
+	return typeof value === "string" && /^[A-Za-z0-9-]{1,64}$/.test(value);
+}
 function object(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -189,14 +195,19 @@ export function readCheckpoint(state: string): CheckpointRead {
 	}
 }
 
-/** Validate checkpoint JSON from already held text. */
+/**
+ * Validate checkpoint JSON from already held text. A malformed agyConversation
+ * is left out, not refused: an invalid checkpoint loses the journal boundary.
+ */
 export function parseCheckpoint(text: string): CheckpointRead {
 	try {
 		const value: unknown = JSON.parse(text);
 		const reason = validation(value);
-		return reason
-			? { status: "invalid", reason }
-			: { status: "ok", checkpoint: value as Checkpoint };
+		if (reason) return { status: "invalid", reason };
+		const checkpoint = value as Checkpoint;
+		if (!isConversationId(checkpoint.agyConversation))
+			delete checkpoint.agyConversation;
+		return { status: "ok", checkpoint };
 	} catch (error) {
 		return {
 			status: "invalid",

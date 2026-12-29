@@ -19,7 +19,7 @@ const USAGE = [
 	"shepherd tool doctor [--json]",
 	"shepherd tool start      [--budget <words>] [--json]",
 	"shepherd tool journal    (<text> | --stdin) [--json]",
-	"shepherd tool checkpoint [--apply --token <token>] [--session <name>] [--accept-dropped <reason>] [--json]",
+	"shepherd tool checkpoint [--apply --token <token>] [--session <name>] [--claim-name] [--accept-dropped <reason>] [--json]",
 	"shepherd tool unlock     [--json]",
 	"shepherd tool query items [NEXT|SCHEDULED|WAITING|ASK|CANDIDATE] [--all] [--json]",
 	"shepherd tool query item <slug> [--json]",

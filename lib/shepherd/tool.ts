@@ -62,7 +62,14 @@ const COMMAND_FLAGS = {
 	doctor: DOCTOR_FLAGS,
 	start: new Set(["budget", "json"]),
 	journal: new Set(["stdin", "json"]),
-	checkpoint: new Set(["apply", "token", "session", "accept-dropped", "json"]),
+	checkpoint: new Set([
+		"apply",
+		"token",
+		"session",
+		"claim-name",
+		"accept-dropped",
+		"json",
+	]),
 	unlock: new Set(["json"]),
 	query: new Set(["json", "since", "max", "all"]),
 };
@@ -82,6 +89,7 @@ const FLAG_OWNERS: Record<string, string> = {
 	stdin: "tool journal",
 	token: "tool checkpoint",
 	session: "tool checkpoint",
+	"claim-name": "tool checkpoint",
 	"accept-dropped": "tool checkpoint",
 	since: "tool query journal",
 	max: "tool query journal",
@@ -582,6 +590,7 @@ export async function runTool(
 					token: typeof flags.token === "string" ? flags.token : undefined,
 					session:
 						typeof flags.session === "string" ? flags.session : undefined,
+					claimName: flags["claim-name"] === true,
 					acceptDropped:
 						typeof flags["accept-dropped"] === "string"
 							? flags["accept-dropped"]

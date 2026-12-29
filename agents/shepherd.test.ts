@@ -407,6 +407,11 @@ describe("declaration paired with its extension (D-001, D-015, AC #7)", () => {
 				type: "string",
 				description: "tool checkpoint: name the certifying session",
 			},
+			"claim-name": {
+				type: "boolean",
+				description:
+					"tool checkpoint: take a name the last checkpoint holds for another session, on the user's word",
+			},
 			"accept-dropped": {
 				type: "string",
 				description: "tool checkpoint: journal dropped lines with this reason",

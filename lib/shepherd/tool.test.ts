@@ -1240,6 +1240,7 @@ describe("staged context tool commands", () => {
 		["token", "r0-000000000000", "checkpoint"],
 		["session", "T12", "checkpoint"],
 		["accept-dropped", "reason", "checkpoint"],
+		["claim-name", true, "checkpoint"],
 	] as const) {
 		test(`refuses --${name} on every other command`, async () => {
 			const { env } = fixture();

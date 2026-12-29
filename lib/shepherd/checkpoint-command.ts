@@ -1,10 +1,17 @@
 import { renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Caller, callerSession, shownConversation } from "./caller";
 import {
+	type Caller,
+	callerSession,
+	isLastWriter,
+	shownConversation,
+} from "./caller";
+import {
+	type Checkpoint,
 	checkpointBoundary,
 	classifyChanges,
 	fallbackSections,
+	isConversationId,
 	readCheckpoint,
 } from "./checkpoint";
 import {
@@ -28,6 +35,7 @@ import {
 import { withUpdatedName } from "./query-items";
 import { sessionPrefixFor } from "./session-name";
 import type { ToolEnv } from "./sessions";
+import { nameRefusal } from "./stored-name";
 import { type ChainEntry, journalChain, words } from "./text";
 import type { Workspace } from "./tree";
 
@@ -35,6 +43,8 @@ export type CheckpointOptions = {
 	apply: boolean;
 	token?: string;
 	session?: string;
+	/** Take a name the last checkpoint holds for another session; on the user's word. */
+	claimName?: boolean;
 	acceptDropped?: string;
 	json: boolean;
 };
@@ -139,7 +149,7 @@ function writerProblem(caller: Caller, prefix: string): string | undefined {
 }
 /** The calling session, for an apply whose --session is not its name. */
 function callerWords({ harness, id, name }: Caller): string {
-	return harness === "antigravity"
+	return harness === "antigravity" && name === null
 		? `agy conversation ${shownConversation(id, 8)}, unnamed`
 		: (name ?? "unknown");
 }
@@ -153,14 +163,36 @@ function callerFacts(caller: Caller) {
 	};
 }
 type Resolved = { caller: Caller; problem: string | undefined };
+/** Whether a flag's value is blank or still the placeholder it was shown with. */
+function isPlaceholder(value: string): boolean {
+	const trimmed = value.trim();
+	return (
+		!trimmed ||
+		trimmed === "YOUR_SESSION_NAME" ||
+		trimmed === "REASON" ||
+		(trimmed.startsWith("<") && trimmed.endsWith(">"))
+	);
+}
 function dryRun(
 	workspace: Workspace,
 	toolEnv: ToolEnv,
-	resolveWriter: () => Resolved,
-	json: boolean,
+	resolveWriter: (last?: Checkpoint) => Resolved,
+	{ session, claimName = false, json }: CheckpointOptions,
 ): Result {
 	const held = captureState(workspace, toolEnv);
-	const { caller, problem } = resolveWriter();
+	const { caller, problem } = resolveWriter(held.checkpoint);
+	const stated =
+		session !== undefined && !isPlaceholder(session)
+			? session
+			: problem === undefined
+				? caller.name
+				: null;
+	const nameProblem =
+		stated !== null
+			? nameRefusal(held.checkpoint, caller, stated, claimName)
+			: claimName
+				? problem
+				: undefined;
 	const before = held.status === "ok" ? (held.checkpoint?.files ?? {}) : {};
 	const after = Object.fromEntries(
 		Object.entries(held.files).map(([path, file]) => [path, file.hash]),
@@ -189,10 +221,12 @@ function dryRun(
 			: status.status === "alive"
 				? `held by live pid ${status.pid}`
 				: `stale, left by pid ${status.pid ?? "unknown"}`;
-	const refused = !held.range.ok ? held.range.message : unsafeReason(held);
+	const refused = !held.range.ok
+		? held.range.message
+		: (unsafeReason(held) ?? nameProblem);
 	const selected = held.range.ok ? held.range : refusedRange(held);
 	const range = selected.entries;
-	const apply = `shepherd tool checkpoint --apply --token ${held.token}${problem ? " --session <your session name>" : ""}${held.dropped?.unaccounted.length ? ' --accept-dropped "<why each line may go>"' : ""}`;
+	const apply = `shepherd tool checkpoint --apply --token ${held.token}${problem || (claimName && stated !== caller.name) ? " --session <your session name>" : ""}${claimName ? " --claim-name" : ""}${held.dropped?.unaccounted.length ? ' --accept-dropped "<why each line may go>"' : ""}`;
 	const facts = {
 		revision: held.revision,
 		nextRevision: held.revision + 1,
@@ -230,7 +264,7 @@ function dryRun(
 		`checkpoint: ${checkpoint} -> would write revision ${held.revision + 1}`,
 		problem
 			? `writer: none (${problem})`
-			: `writer: ${caller.name} (${caller.harness}, ${caller.id?.slice(0, 8)})`,
+			: `writer: ${caller.name} (${caller.harness}, ${caller.id?.slice(0, 8)}${caller.harness === "antigravity" ? `; the name this conversation certified revision ${held.revision} with` : ""})`,
 		`journal: ${range.length} entries ${!selected.fromReset ? "since the boundary" : "in the fallback range"}${span}`,
 		...range.map((entry) => `  - ${location(entry)} ${entry.text}`),
 		`new boundary: ${boundary(last ?? held.chain.at(-1))}`,
@@ -287,7 +321,7 @@ export async function runCheckpoint(
 	)
 		return {
 			code: 2,
-			text: "usage: shepherd tool checkpoint [--apply --token <token>] [--session <session>] [--accept-dropped <reason>] [--json]",
+			text: "usage: shepherd tool checkpoint [--apply --token <token>] [--session <session>] [--claim-name] [--accept-dropped <reason>] [--json]",
 			stream: "stderr",
 		};
 	const prefix = sessionPrefixFor(
@@ -295,24 +329,16 @@ export async function runCheckpoint(
 		config.sessionPrefix,
 		hasChildren,
 	);
-	const resolveWriter = (): Resolved => {
-		const caller = callerSession(toolEnv, workspace, config, hasChildren);
+	const resolveWriter = (last?: Checkpoint): Resolved => {
+		const caller = callerSession(toolEnv, workspace, config, hasChildren, last);
 		return { caller, problem: writerProblem(caller, prefix) };
 	};
-	if (!options.apply)
-		return dryRun(workspace, toolEnv, resolveWriter, options.json);
+	if (!options.apply) return dryRun(workspace, toolEnv, resolveWriter, options);
 	for (const [flag, value] of [
 		["session", options.session],
 		["accept-dropped", options.acceptDropped],
 	]) {
-		if (value === undefined) continue;
-		const trimmed = value.trim();
-		if (
-			!trimmed ||
-			trimmed === "YOUR_SESSION_NAME" ||
-			trimmed === "REASON" ||
-			(trimmed.startsWith("<") && trimmed.endsWith(">"))
-		)
+		if (value !== undefined && isPlaceholder(value))
 			return failure(`replace the placeholder in --${flag} with a real value`);
 	}
 
@@ -322,10 +348,11 @@ export async function runCheckpoint(
 			toolEnv,
 			async (): Promise<Result> => {
 				await hooks.afterLock?.();
-				const { caller, problem } = resolveWriter();
+				const read = readCheckpoint(workspace.state);
+				const last = read.status === "ok" ? read.checkpoint : undefined;
+				const { caller, problem } = resolveWriter(last);
 				if (options.session === undefined && problem) return failure(problem);
 				const writer = options.session ?? (caller.name as string);
-				const read = readCheckpoint(workspace.state);
 				if (
 					read.status === "invalid" &&
 					read.reason === "checkpoint.json is a symlink"
@@ -354,6 +381,13 @@ export async function runCheckpoint(
 				if (!held.range.ok) return failure(held.range.message);
 				const unsafe = unsafeReason(held);
 				if (unsafe) return failure(unsafe);
+				const refusedName = nameRefusal(
+					last,
+					caller,
+					writer,
+					options.claimName === true,
+				);
+				if (refusedName) return failure(refusedName);
 				const unaccounted = held.dropped?.unaccounted ?? [];
 				if (unaccounted.length && options.acceptDropped === undefined)
 					return failure(droppedText(held).join("\n"));
@@ -396,6 +430,9 @@ export async function runCheckpoint(
 				const next = nextCheckpoint(held, {
 					written: localTimestamp(toolEnv.clock()),
 					session: writer,
+					...(caller.harness === "antigravity" && isConversationId(caller.id)
+						? { agyConversation: caller.id }
+						: {}),
 					appended,
 				});
 				commitCheckpoint(workspace.state, held, next, hooks.commit);
@@ -408,6 +445,15 @@ export async function runCheckpoint(
 						`writer: ${writer} (--session; the calling session is ${callerWords(caller)})`,
 					);
 				else lines.push(`writer: ${writer}`);
+				if (options.claimName)
+					lines.push(
+						`name claimed from revision ${last?.revision}, certified as ${last?.session}`,
+					);
+				if (
+					next.agyConversation !== undefined &&
+					(options.claimName || !isLastWriter(caller, last))
+				)
+					lines.push(`the name ${writer} is now tied to this conversation`);
 				if (updated.status === "rewritten")
 					lines.push(
 						`CURRENT.md Updated: ${updated.before ?? "none"} -> ${writer}`,

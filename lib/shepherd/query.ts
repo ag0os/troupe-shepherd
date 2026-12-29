@@ -704,6 +704,7 @@ function sessionsFrom(
 		}
 	}
 
+	const { read } = checkpointRecord(target.state);
 	const caller = callerSession(
 		toolEnv,
 		target,
@@ -713,13 +714,13 @@ function sessionsFrom(
 				own.status === "ok" ? own.config?.sessionPrefix : config.sessionPrefix,
 		},
 		hasChildren,
+		read.status === "ok" ? read.checkpoint : undefined,
 	);
 	const claudeRunning = namedSessions(claude);
 	const codexRunning = throughCore
 		? coreSessions(core, "codex")
 		: codexAgents(herdr, codex?.names ?? new Map());
 	const antigravityRunning = coreSessions(core, "antigravity");
-	const { read } = checkpointRecord(target.state);
 	const drift =
 		prefix === null
 			? []

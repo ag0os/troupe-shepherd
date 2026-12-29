@@ -13,6 +13,8 @@ afterEach(() => {
 
 const SESSION = "0f3c2a71-5b2e-4a8e-9d55-3f1e2b9c7a10";
 const THREAD = "01a0d582-7c41-4f3e-8a2b-9e1d0c3b4a55";
+const AGY = "7c0e6f52-93aa-4c1b-8f4d-2b6d1e0a9c33";
+const OTHER_AGY = "b41d7e08-2c6f-4d3a-a1f9-5e8c7b6a0d12";
 const CLAUDE_NAME = "forge-1015";
 const CODEX_NAME = "forge-1016";
 
@@ -20,6 +22,7 @@ const CODEX_NAME = "forge-1016";
 const CLAUDE = { CLAUDE_PID: "4242", CLAUDE_CODE_SESSION_ID: SESSION };
 const CODEX = { CODEX_THREAD_ID: THREAD };
 const NOBODY = {};
+const agy = (id: string) => ({ ANTIGRAVITY_CONVERSATION_ID: id });
 
 type Run = Partial<CheckpointOptions> & { env?: Record<string, string> };
 
@@ -171,5 +174,279 @@ describe("the reader", () => {
 			JSON.stringify({ ...JSON.parse(f.text()), later: { any: ["thing"] } }),
 		);
 		expect(readCheckpoint(f.state).status).toBe("ok");
+	});
+});
+
+describe("the conversation id in the checkpoint", () => {
+	// The root is the parent's conversation, so a subagent writes its parent's.
+	test("an agy caller's root id is written after the name, else its own id", async () => {
+		for (const env of [
+			{ ...agy("sub"), ANTIGRAVITY_ROOT_CONVERSATION_ID: AGY },
+			agy(AGY),
+		]) {
+			const f = fixture();
+			expect((await f.apply({ env, session: "forge-1017" })).code).toBe(0);
+			expect(f.text()).toContain(
+				`  "session": "forge-1017",\n  "agyConversation": "${AGY}",\n  "snapshot"`,
+			);
+		}
+	});
+
+	test("an id without the shape of one is not written, and the name is not called tied", async () => {
+		for (const id of ["a b", "a_b", "a".repeat(65), `${AGY}\n`]) {
+			const f = fixture();
+			const applied = await f.apply({ env: agy(id), session: "forge-1017" });
+			expect(applied.code).toBe(0);
+			expect(applied.text).not.toContain("now tied");
+			expect(f.text()).not.toContain("agyConversation");
+		}
+	});
+
+	// It says who wrote this checkpoint, so the next writer does not inherit it.
+	test("no other caller carries it over", async () => {
+		for (const [env, session] of [
+			[CLAUDE, undefined],
+			[CODEX, undefined],
+			[NOBODY, "forge-1018"],
+			[{ ...agy(AGY), ...CLAUDE }, "forge-1018"],
+		] as [Record<string, string>, string | undefined][]) {
+			const f = fixture();
+			await f.apply({ env: agy(AGY), session: "forge-1017" });
+			expect((await f.apply({ env, session })).code).toBe(0);
+			expect(f.checkpoint().revision).toBe(2);
+			expect(f.text()).not.toContain("agyConversation");
+		}
+	});
+
+	// An invalid checkpoint loses the journal boundary, too much for a side field.
+	test("a malformed value reads as absent and leaves the checkpoint valid", async () => {
+		for (const value of [null, 7, "", "a b", "a".repeat(65), {}, [AGY]]) {
+			const f = fixture();
+			await f.apply({ session: "forge-1017" });
+			f.put(
+				join(f.state, "checkpoint.json"),
+				JSON.stringify({ ...JSON.parse(f.text()), agyConversation: value }),
+			);
+			expect(f.checkpoint().revision).toBe(1);
+			expect(f.checkpoint()).not.toHaveProperty("agyConversation");
+		}
+	});
+});
+
+const STORED = "forge-1227";
+const ANOTHER = "forge-1228";
+type Case = [
+	row: string,
+	stored: Run,
+	caller: Record<string, string>,
+	stated: string,
+];
+const byAgy: Run = { env: agy(AGY), session: STORED };
+const byNobody: Run = { session: STORED };
+const tangled = { ...agy(AGY), ...CLAUDE };
+
+const accepted: Case[] = [
+	["1: the stored name, the stored conversation", byAgy, agy(AGY), STORED],
+	["5: the stored name without an id, Claude", byNobody, CLAUDE, STORED],
+	["5: the stored name without an id, Codex", byNobody, CODEX, STORED],
+	["5: the stored name without an id, nobody", byNobody, NOBODY, STORED],
+	[
+		"5: the stored name without an id, two harnesses",
+		byNobody,
+		tangled,
+		STORED,
+	],
+	["7: another name, another agy", byAgy, agy(OTHER_AGY), ANOTHER],
+	["7: another name, no id stored, agy", byNobody, agy(AGY), ANOTHER],
+	["8: another name, Claude", byAgy, CLAUDE, ANOTHER],
+	["8: another name, Codex", byAgy, CODEX, ANOTHER],
+	["8: another name, nobody", byAgy, NOBODY, ANOTHER],
+];
+const refused: Case[] = [
+	["2: the stored name, another agy", byAgy, agy(OTHER_AGY), STORED],
+	["2: the same, padded", byAgy, agy(OTHER_AGY), ` ${STORED}\t`],
+	[
+		"2: the same, stored padded",
+		{ ...byAgy, session: ` ${STORED} ` },
+		agy(OTHER_AGY),
+		STORED,
+	],
+	["2: the stored name, an unreadable agy id", byAgy, agy("a b"), STORED],
+	["3: the stored name without an id, agy", byNobody, agy(AGY), STORED],
+	["3: the same, padded", byNobody, agy(AGY), `${STORED} `],
+	["4: the stored name, Claude", byAgy, CLAUDE, STORED],
+	["4: the stored name, Codex", byAgy, CODEX, STORED],
+	["4: the stored name, nobody", byAgy, NOBODY, STORED],
+	["4: the stored name, two harnesses", byAgy, tangled, STORED],
+	["6: another name, the stored conversation", byAgy, agy(AGY), ANOTHER],
+];
+
+/** A record certified as `stored` says, with a CURRENT line dropped since. */
+async function certified(stored: Run) {
+	const f = fixture();
+	expect((await f.apply(stored)).code).toBe(0);
+	f.put(
+		join(f.state, "CURRENT.md"),
+		"# Current\nUpdated: 2026-10-15 09:00, forge-1001\n",
+	);
+	return f;
+}
+const ACCEPT = { acceptDropped: "retired" };
+
+describe("who may certify under a name (the table of docs/SHEPHERD.md)", () => {
+	for (const [row, stored, env, session] of accepted)
+		test(`accepts ${row}`, async () => {
+			const f = await certified(stored);
+			const before = f.record();
+			// Nothing to claim, so the flag cannot become a habit.
+			const claim = { env, session, claimName: true };
+			const claimed = await f.apply({ ...claim, ...ACCEPT });
+			expect(claimed).toMatchObject({ code: 1, stream: "stderr" });
+			expect(claimed.text).toContain("nothing to claim");
+			const dryClaim = await f.run(claim);
+			expect(dryClaim.code).toBe(1);
+			expect(dryClaim.text).toEndWith(claimed.text);
+			expect(dryClaim.text).not.toContain("--apply");
+			expect(f.record()).toEqual(before);
+
+			expect((await f.run({ env, session })).code).toBe(0);
+			const applied = await f.apply({ env, session, ...ACCEPT });
+			expect(applied.code).toBe(0);
+			expect(f.checkpoint().session).toBe(session);
+			expect(applied.text.includes("now tied to this conversation")).toBe(
+				row.startsWith("7"),
+			);
+		});
+
+	for (const [row, stored, env, session] of refused)
+		test(`refuses ${row}, until it is claimed`, async () => {
+			const f = await certified(stored);
+			const before = f.record();
+			const apply = await f.apply({ env, session, ...ACCEPT });
+			expect(apply).toMatchObject({ code: 1, stream: "stderr" });
+			expect(f.record()).toEqual(before);
+
+			expect(apply.text).toContain("revision 1");
+			expect(apply.text).toContain("never one from the record");
+			expect(apply.text).toContain("ask the user");
+			expect(apply.text).toContain("--claim-name");
+			// A finished command would be pasted without the user's yes.
+			expect(apply.text).not.toMatch(
+				/--session \S*\d|--apply|--token|shepherd tool/,
+			);
+
+			// The dry run gives the verdict of the apply, and no token to go on with.
+			const dry = await f.run({ env, session });
+			expect(dry.code).toBe(1);
+			expect(dry.text).toEndWith(apply.text);
+			expect(dry.text).not.toContain("--apply");
+			const json = JSON.parse((await f.run({ env, session, json: true })).text);
+			expect(json.refused).toBe(apply.text);
+			expect(json).not.toHaveProperty("token");
+			expect(json).not.toHaveProperty("apply");
+
+			const claim = { env, session, claimName: true };
+			const dryClaim = await f.run(claim);
+			expect(dryClaim.code).toBe(0);
+			expect(dryClaim.text).toContain(" --claim-name");
+			expect(f.record()).toEqual(before);
+			const claimed = await f.apply({ ...claim, ...ACCEPT });
+			expect(claimed.code).toBe(0);
+			expect(claimed.text).toContain("claimed from revision 1");
+			expect(f.checkpoint().session).toBe(session);
+			expect(f.checkpoint().revision).toBe(2);
+		});
+
+	// A Claude session takes its name from its harness, so it states none.
+	test("refuses a Claude session whose own name is stored with an agy id", async () => {
+		const f = await certified({ env: agy(AGY), session: CLAUDE_NAME });
+		const before = f.record();
+		expect((await f.apply({ env: CLAUDE, ...ACCEPT })).code).toBe(1);
+		expect((await f.run({ env: CLAUDE })).code).toBe(1);
+		expect(f.record()).toEqual(before);
+		const claim = { env: CLAUDE, claimName: true };
+		expect((await f.run(claim)).text).not.toContain("--session <");
+		expect((await f.apply({ ...claim, ...ACCEPT })).code).toBe(0);
+		expect(f.text()).not.toContain("agyConversation");
+	});
+
+	// Only the last writer's name is held: a handoff frees the one before it.
+	test("a name from two writers back is free", async () => {
+		const f = fixture();
+		await f.apply(byAgy);
+		await f.apply({ env: agy(OTHER_AGY), session: ANOTHER });
+		expect((await f.apply({ session: STORED })).code).toBe(0);
+	});
+
+	// The file still says who wrote it when only its snapshot is gone.
+	test("a lost snapshot does not free the name; a file that is no checkpoint does", async () => {
+		const f = fixture();
+		await f.apply(byAgy);
+		f.put(join(f.state, "checkpoints/CURRENT.r1"), "not what was certified");
+		const other = { env: agy(OTHER_AGY), session: STORED };
+		expect((await f.apply(other)).text).toContain("--claim-name");
+		expect((await f.run(other)).code).toBe(1);
+		f.put(join(f.state, "checkpoint.json"), "{}");
+		expect((await f.apply(other)).code).toBe(0);
+	});
+});
+
+describe("the name comes back to the stored conversation", () => {
+	test("it certifies without --session, and the dry run says which name and why", async () => {
+		const f = fixture();
+		await f.apply(byAgy);
+		const env = agy(AGY);
+		const dry = await f.run({ env });
+		expect(dry.code).toBe(0);
+		expect(dry.text).toContain(
+			`writer: ${STORED} (antigravity, ${AGY.slice(0, 8)}; the name this conversation certified revision 1 with)`,
+		);
+		expect(dry.text).not.toContain("--session");
+		const applied = await f.apply({ env });
+		expect(applied.code).toBe(0);
+		expect(applied.text).toContain(`writer: ${STORED}`);
+		expect(applied.text).not.toContain("--session");
+		expect(applied.text).not.toContain("tied");
+		expect(f.checkpoint()).toMatchObject({
+			revision: 2,
+			session: STORED,
+			agyConversation: AGY,
+		});
+	});
+
+	// As a Codex name, by the prefix alone.
+	test("a stored name without the workspace's prefix still needs --session", async () => {
+		const f = fixture();
+		await f.apply({ env: agy(AGY), session: "helper" });
+		const applied = await f.apply({ env: agy(AGY) });
+		expect(applied.code).toBe(1);
+		expect(applied.text).toContain("helper is not this workspace's Shepherd");
+	});
+
+	// To be offered the last writer's name is to be invited to take it.
+	test("no other caller is given the stored name", async () => {
+		const f = fixture();
+		await f.apply(byAgy);
+		for (const env of [agy(OTHER_AGY), agy("a b"), NOBODY, tangled]) {
+			const dry = await f.run({ env });
+			expect(dry.text).toContain("writer: none (");
+			expect(dry.text).toContain("--session <your session name>");
+			const applied = await f.apply({ env });
+			expect(applied.code).toBe(1);
+			expect(applied.text).not.toContain(STORED);
+		}
+	});
+
+	// Claiming is for a stated name; without one there is nothing to judge.
+	test("--claim-name without a name is refused as the unnamed session is", async () => {
+		const f = fixture();
+		await f.apply(byAgy);
+		const claim = { env: agy(OTHER_AGY), claimName: true };
+		const applied = await f.apply(claim);
+		expect(applied.code).toBe(1);
+		expect(applied.text).toContain("pass --session <name>");
+		const dry = await f.run(claim);
+		expect(dry.code).toBe(1);
+		expect(dry.text).toEndWith(applied.text);
 	});
 });

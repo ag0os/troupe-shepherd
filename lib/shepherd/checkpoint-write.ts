@@ -333,7 +333,12 @@ export function checkpointToken(held: Omit<HeldState, "token">): string {
 /** Build the next manifest using only captured bytes and verified appends. */
 export function nextCheckpoint(
 	held: HeldState,
-	options: { written: string; session?: string; appended?: ChainEntry[] },
+	options: {
+		written: string;
+		session?: string;
+		agyConversation?: string;
+		appended?: ChainEntry[];
+	},
 ): Checkpoint {
 	for (const [path, file] of Object.entries(held.files))
 		if (file.hash?.startsWith("unsafe:"))
@@ -375,6 +380,9 @@ export function nextCheckpoint(
 		revision,
 		written: options.written,
 		...(options.session === undefined ? {} : { session: options.session }),
+		...(options.agyConversation === undefined
+			? {}
+			: { agyConversation: options.agyConversation }),
 		snapshot: `checkpoints/CURRENT.r${revision}`,
 		journal: {
 			from: last ? from : null,
