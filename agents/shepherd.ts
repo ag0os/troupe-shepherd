@@ -273,6 +273,7 @@ export function prepare(
 		"token",
 		"session",
 		"accept-dropped",
+		"claim-name",
 		"since",
 		"max",
 	]) {
@@ -283,7 +284,9 @@ export function prepare(
 					? "tool start"
 					: name === "stdin"
 						? "tool journal"
-						: ["token", "session", "accept-dropped"].includes(name)
+						: ["token", "session", "accept-dropped", "claim-name"].includes(
+									name,
+								)
 							? "tool checkpoint"
 							: name === "master"
 								? "tool init"

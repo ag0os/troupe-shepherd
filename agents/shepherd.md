@@ -40,7 +40,7 @@ flags:
     description: "tool checkpoint: name the certifying session"
   claim-name:
     type: boolean
-    description: "tool checkpoint: take a name the last checkpoint holds for another session, on the user's word"
+    description: "tool checkpoint: take a name held for another session, or change the one held for this conversation, on the user's word"
   accept-dropped:
     type: string
     description: "tool checkpoint: journal dropped lines with this reason"

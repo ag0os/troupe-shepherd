@@ -410,7 +410,7 @@ describe("declaration paired with its extension (D-001, D-015, AC #7)", () => {
 			"claim-name": {
 				type: "boolean",
 				description:
-					"tool checkpoint: take a name the last checkpoint holds for another session, on the user's word",
+					"tool checkpoint: take a name held for another session, or change the one held for this conversation, on the user's word",
 			},
 			"accept-dropped": {
 				type: "string",
@@ -2679,6 +2679,7 @@ describe("staged context flag refusals", () => {
 		["token", "r0-000000000000", "checkpoint"],
 		["session", "T12", "checkpoint"],
 		["accept-dropped", "reason", "checkpoint"],
+		["claim-name", undefined, "checkpoint"],
 		["since", "2026-10-01", "query journal"],
 		["max", "5", "query journal"],
 		["all", undefined, "check and tool query"],
