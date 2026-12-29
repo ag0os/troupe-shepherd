@@ -345,9 +345,10 @@ describe("who may certify under a name (the table of docs/SHEPHERD.md)", () => {
 			expect(apply.text).toContain("never one from the record");
 			expect(apply.text).toContain("ask the user");
 			expect(apply.text).toContain("--claim-name");
-			// The dry run refuses too, so the flag on the apply alone leads nowhere.
+			// The dry run refuses too, so the flag on the apply alone leads nowhere,
+			// and the flag without the stated name has nothing to claim.
 			expect(apply.text).toContain(
-				"the dry run again and then the apply, both with the flag",
+				"journal that yes, run the dry run again and then the apply, both with the flag and with any --session you gave. If you cannot ask,",
 			);
 			// Only a caller that can store no id meets this at every checkpoint.
 			expect(apply.text.includes("conversation id cannot be read")).toBe(
