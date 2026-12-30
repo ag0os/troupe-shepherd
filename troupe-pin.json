@@ -1,22 +1,22 @@
 {
-	"tag": "v0.2",
-	"commit": "bc4f9a7d3a13e8e0e6f9d48b5a23470c203564a8",
+	"tag": "v0.3",
+	"commit": "b322b3e311ca495cfb9a72855a661e3dad82216a",
 	"owner": "ag0os",
 	"repository": "troupe",
-	"digest": "sha256:525ef235cc078da126226a17c0d17b5e4b19a00aa9d3875c4174d2dbce1c0948",
+	"digest": "sha256:774e3d5848f1afe5954f3e94f03f7f3f76282d287fda3efa8c7d15cedcc3b93b",
 	"proofs": [
 		{
-			"date": "2026-12-23",
+			"date": "2026-12-30",
 			"bun": "1.2.22",
 			"checks": [
-				"digest derived from the v0.2 Git tree by scripts/pin-digest.ts equals the installed framework digest",
+				"digest derived from the v0.3 Git tree by scripts/pin-digest.ts equals the installed framework digest",
 				"bun install with the network in an existing clone (not cold), then frozen install",
 				"resolution guard: bun --no-install scripts/resolution.ts",
 				"typecheck, Biome and the full suite",
 				"bun run compile shepherd; shepherd --version prints both origins unmarked",
 				"a shepherd tool output longer than 65,536 bytes arrives whole through a pipe, on a fixture workspace under a scratch HOME"
 			],
-			"evidence": "reproducible with scripts/pin-digest.ts on the v0.2 tree and the commands named in the checks; the maintainer's run records are not published"
+			"evidence": "reproducible with scripts/pin-digest.ts on the v0.3 tree and the commands named in the checks; the maintainer's run records are not published"
 		}
 	]
 }
