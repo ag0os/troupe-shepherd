@@ -2056,6 +2056,54 @@ describe("the whole argv and header of a launch", () => {
 			);
 		}
 	});
+
+	// Print mode and the other backends are outside the context notices: this
+	// was written before them and holds both to what they had.
+	test("print mode, on each backend", async () => {
+		const { cwd } = build("plain");
+		const lines = (label: string, ceiling: number) => [
+			`- Backend: ${label}`,
+			`- Model: backend default (unknown); handoff ceiling: ${ceiling}% of context window; ${DELEGATES}`,
+		];
+		const claude = await execute(["--print", "hi"], cwd);
+		expect(claude).toMatchObject({ code: 0, stderr: "" });
+		const claudeArgv = claude.records[0]?.argv ?? [];
+		const claudePrompt =
+			claudeArgv[claudeArgv.indexOf("--append-system-prompt") + 1] ?? "";
+		expect(claudeArgv).toEqual([
+			"--print",
+			"--append-system-prompt",
+			claudePrompt,
+			"--settings",
+			JSON.stringify({ permissions: { allow: STATIC_RULES } }),
+			"--",
+			"hi",
+		]);
+		expect(claudePrompt.split(PROMPT_SEPARATOR).at(-1)).toBe(
+			header(cwd, lines("claude-cli", 45)),
+		);
+		const codex = await preview(["--backend", "codex", "--print", "hi"], cwd);
+		expect(codex.argv).toEqual([
+			"codex",
+			"exec",
+			"--skip-git-repo-check",
+			"-c",
+			`developer_instructions=${JSON.stringify(codex.systemPrompt)}`,
+			"--",
+			"hi",
+		]);
+		expect(codex.systemPrompt.split(PROMPT_SEPARATOR).at(-1)).toBe(
+			header(cwd, lines("codex-cli", 80)),
+		);
+		const agy = await preview(
+			["--backend", "antigravity", "--print", "hi"],
+			cwd,
+		);
+		expect(agy.systemPrompt.split(PROMPT_SEPARATOR).at(-1)).toBe(
+			header(cwd, lines("antigravity-cli", 45)),
+		);
+		expect(agy.argv.join(" ")).not.toContain("--settings");
+	});
 });
 
 /** Every harness's session id variables, as a shell inside that harness has them. */
