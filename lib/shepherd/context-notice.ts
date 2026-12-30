@@ -208,6 +208,8 @@ function memoryFile(session: string, toolEnv: ToolEnv): string {
 /** What is remembered, or nothing: a damaged file counts as none. */
 function recall(file: string): Memory {
 	try {
+		// A pipe would block the read, past any timer. The next write replaces it.
+		if (!statSync(file).isFile()) return { step: 0, tokens: 0 };
 		const stored: unknown = JSON.parse(readFileSync(file, "utf8"));
 		if (isObject(stored))
 			return {
@@ -280,11 +282,13 @@ function answer(
 			: undefined) ?? memory.window;
 	const here = limitsFor(limits, window);
 	// An announced step stands until a compaction, which shows as real usage
-	// that fell. Estimates and the size a resume reports stay out of this: the
-	// next real figure can lie below them. Another model's limits have steps
-	// of their own.
+	// that fell below the first step by a whole step or more. Estimates and
+	// the size a resume reports stay out of this: the next real figure can lie
+	// below them. Another model's limits have steps of their own.
 	const forgotten =
-		(usage !== undefined && usage < here.first && usage < memory.tokens) ||
+		(usage !== undefined &&
+			usage < here.first &&
+			usage <= memory.tokens - limits.every) ||
 		limitsFor(limits, memory.window).window !== here.window;
 	const announced = forgotten ? 0 : memory.step;
 	const used =

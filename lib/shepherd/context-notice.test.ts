@@ -274,6 +274,42 @@ describe("once per step", () => {
 		expect(await s.batch()).toBe(FIRST);
 	});
 
+	// Claude Code can shorten a conversation a little without a compaction.
+	test("a fall of less than a step forgets nothing", async () => {
+		const s = session();
+		const said: [number, string][] = [];
+		const figures = [451, 449, 451, 447, 453, 520, 510, 520, 499, 505];
+		for (const tokens of figures) {
+			s.write(assistant(tokens * K));
+			for (const text of [await s.told("UserPromptSubmit"), await s.batch()])
+				if (text !== "") said.push([tokens, text]);
+		}
+		expect(said).toEqual([
+			[451, FIRST.replace("452K", "451K")],
+			[520, SECOND.replace("503K", "520K")],
+		]);
+	});
+
+	test("a fall of any size that stays above the first notice forgets nothing", async () => {
+		const s = session();
+		s.write(assistant(560 * K));
+		expect(await s.batch()).toBe(lastCall("560K"));
+		for (const tokens of [505, 452, 560]) {
+			s.write(assistant(tokens * K));
+			expect(await s.batch()).toBe("");
+		}
+	});
+
+	test("a fall of a whole step to below the first notice is a compaction", async () => {
+		const s = session();
+		s.write(assistant(452 * K));
+		expect(await s.batch()).toBe(FIRST);
+		s.write(assistant(402 * K));
+		expect(await s.batch()).toBe("");
+		s.write(assistant(452 * K));
+		expect(await s.batch()).toBe(FIRST);
+	});
+
 	// An estimate can pass a step that the next real count is just short of.
 	test("an estimate above the step and a real count just below it announce once", async () => {
 		const s = session();
@@ -285,6 +321,14 @@ describe("once per step", () => {
 		expect(await s.batch()).toBe("");
 		s.write(assistant(452 * K));
 		expect(await s.batch()).toBe("");
+		// Nor is an estimate a figure that a later real one can fall from.
+		expect(
+			await s.batch({ tool_calls: [{ tool_response: "x".repeat(140 * K) }] }),
+		).toBe(SECOND.replace("503K", "508K"));
+		for (const tokens of [449, 452]) {
+			s.write(assistant(tokens * K));
+			expect(await s.batch()).toBe("");
+		}
 	});
 
 	// The figure on a batch is one call behind and its estimate can be high, so
@@ -334,13 +378,25 @@ describe("once per step", () => {
 		expect(
 			await s.told("SessionStart", {
 				source: "resume",
-				context_tokens: 452 * K,
+				context_tokens: 505 * K,
 			}),
-		).toBe(FIRST);
+		).toBe(SECOND.replace("503K", "505K"));
 		for (const tokens of [449, 451, 452]) {
 			s.write(assistant(tokens * K));
 			expect(await s.told("UserPromptSubmit")).toBe("");
 		}
+	});
+
+	test("a resume that reports a much smaller size forgets no step", async () => {
+		const s = session();
+		s.write(assistant(460 * K));
+		expect(await s.told("UserPromptSubmit")).toBe(
+			FIRST.replace("452K", "460K"),
+		);
+		const resume = { source: "resume", context_tokens: 400 * K };
+		expect(await s.told("SessionStart", resume)).toBe("");
+		s.write(assistant(455 * K));
+		expect(await s.told("UserPromptSubmit")).toBe("");
 	});
 
 	test("a resume just below an announced step does not bring that step back", async () => {

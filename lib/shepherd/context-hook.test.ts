@@ -1,11 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
 	chmodSync,
+	closeSync,
+	constants,
 	copyFileSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	openSync,
 	realpathSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,8 +24,9 @@ import { contextSettings } from "./context-limits";
 
 // The context notices as Claude Code runs them: the command line the launcher
 // writes, given to `sh -c` with an event on stdin, over a compiled binary. A
-// hook that exits 2 ends a turn, loses a prompt or blocks a compaction, so
-// whatever is wrong the exit code is 0, and stdout is empty or the answer.
+// hook that exits 2 ends a turn, refuses a prompt or blocks a compaction, so
+// whatever is wrong the exit code is 0. Stdout is empty or the answer, which
+// is the command's own doing: the guard does not hide stdout.
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "shepherd-hook-")));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -67,6 +73,8 @@ type Case = {
 	transcript?: string | null;
 	transcriptPath?: string;
 	state?: string;
+	/** Put a pipe where this session's memory lies. */
+	pipe?: boolean;
 	/** Keep stdin open and send nothing. */
 	hold?: boolean;
 };
@@ -81,6 +89,16 @@ async function run(event: Event, given: Case = {}) {
 	const transcript = given.transcriptPath ?? join(base, "transcript.jsonl");
 	if (given.transcript !== null && !given.transcriptPath)
 		writeFileSync(transcript, given.transcript ?? usage(452_000));
+	const memory = join(
+		given.state || join(base, given.state === "" ? ".local/state" : "state"),
+		"shepherd/context",
+		`${id}.json`,
+	);
+	if (given.pipe) {
+		mkdirSync(join(memory, ".."), { recursive: true });
+		expect(Bun.spawnSync(["mkfifo", memory]).exitCode).toBe(0);
+	}
+	const start = performance.now();
 	const child = Bun.spawn(
 		["sh", "-c", (given.command ?? ((e: Event) => commandOf(e)))(event)],
 		{
@@ -109,12 +127,21 @@ async function run(event: Event, given: Case = {}) {
 		);
 		await child.stdin.end();
 	}
+	// A hook that does open the pipe is let go here, late but not left behind.
+	const release = setInterval(() => {
+		try {
+			if (given.pipe)
+				closeSync(openSync(memory, constants.O_WRONLY | constants.O_NONBLOCK));
+		} catch {}
+	}, 3000);
 	const [stdout, stderr, code] = await Promise.all([
 		new Response(child.stdout).text(),
 		new Response(child.stderr).text(),
 		child.exited,
 	]);
-	return { code, stdout, stderr };
+	clearInterval(release);
+	const late = performance.now() - start > 2500;
+	return { code, stdout, stderr, base, memory, late };
 }
 
 /** The first words an event gives the model, "" for silence. */
@@ -244,6 +271,37 @@ describe("the hook's command line in a shell", () => {
 		chmodSync(shut, 0o500);
 		for (const state of [file, shut])
 			expect(await all({ state })).toEqual(compactionsOnly);
+	});
+
+	// Opening a pipe blocks past any timer. It counts as no memory.
+	test("a pipe where the memory lies holds no event", async () => {
+		const runs = await Promise.all(
+			EVENTS.map(async (event) => {
+				const { code, stdout, late, memory } = await run(event, { pipe: true });
+				const said = heard(event, stdout);
+				return { code, said, late, file: statSync(memory).isFile() };
+			}),
+		);
+		// The summary's guidance touches no memory, so its pipe stays.
+		expect(runs).toEqual(
+			speaking.map((spoken, i) => ({
+				...spoken,
+				late: false,
+				file: EVENTS[i]?.[0] !== "PreCompact",
+			})),
+		);
+	});
+
+	// An empty variable must never put the memory in the workspace.
+	test("an empty XDG_STATE_HOME means ~/.local/state", async () => {
+		const { code, stdout, base, memory } = await run(EVENTS[0], { state: "" });
+		expect({ code, said: heard(EVENTS[0], stdout) }).toEqual({
+			code: 0,
+			said: NOTICE,
+		});
+		expect(memory).toStartWith(join(base, ".local/state/shepherd/context/"));
+		expect(existsSync(memory)).toBe(true);
+		expect(existsSync(join(base, "shepherd"))).toBe(false);
 	});
 
 	test("an event that never arrives is silence within the 3 seconds Claude Code gives", async () => {

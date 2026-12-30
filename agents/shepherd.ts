@@ -89,6 +89,7 @@ import {
 	contextOverrideLines,
 	contextSettings,
 	hasContextNotices,
+	replacesSettings,
 } from "../lib/shepherd/context-limits";
 import { dispatchPackageTool } from "../lib/shepherd/dispatch";
 import { detectHost, type Host, hostFromEnv } from "../lib/shepherd/host";
@@ -418,7 +419,13 @@ export function prepare(
 			BACKEND_LABELS[backend],
 			enclosing,
 			[
-				modelHeaderLine(config, backend, model, naming.kind !== "new", notices),
+				modelHeaderLine(
+					config,
+					backend,
+					model,
+					naming.kind !== "new",
+					notices && !replacesSettings(passthrough),
+				),
 				...naming.headerLines,
 				...(defaults?.headerLine ? [defaults.headerLine] : []),
 				terminalHostLine(host),

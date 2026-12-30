@@ -2238,6 +2238,26 @@ describe("context notices at a launch (docs/SHEPHERD.md)", () => {
 		}
 	});
 
+	// The header names the notices only where the settings can carry them.
+	test("--settings after -- leaves the header its percentage", async () => {
+		for (const [tail, ceiling] of [
+			[[], "450K tokens, notices every 50K"],
+			[["--autocompact", "500k"], "450K tokens, notices every 50K"],
+			[["--", "--settings"], "450K tokens, notices every 50K"],
+			[["--settings", "{}"], "45% of context window"],
+			[["--settings={}"], "45% of context window"],
+		] as [string[], string][]) {
+			const { argv } = await claudeArgv(["--", ...tail]);
+			const model = argv
+				.join("\n")
+				.split("\n")
+				.filter((line) => line.startsWith("- Model:"));
+			expect(model).toEqual([
+				expect.stringContaining(`; handoff ceiling: ${ceiling}`),
+			]);
+		}
+	});
+
 	test("print mode, a preview and Codex print no such line", async () => {
 		const { cwd } = build("plain");
 		const ext = {

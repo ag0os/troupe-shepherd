@@ -44,7 +44,7 @@ export function shellQuote(path: string): string {
 /**
  * The Claude settings that carry the notices. `|| true` is essential:
  * a binary older than the command answers it with exit 2, which ends the turn
- * on `PostToolBatch`, loses the prompt on `UserPromptSubmit` and blocks every
+ * on `PostToolBatch`, refuses the prompt on `UserPromptSubmit` and blocks every
  * compaction on `PreCompact`. The guard hides stderr and the exit code, not
  * stdout, so the command prints nothing there but its answer. The numbers are
  * arguments, so a running session keeps those its header states when the
@@ -94,6 +94,13 @@ export function hasContextNotices(
 }
 
 /**
+ * Whether the user's own `--settings` takes the place of Shepherd's, notices
+ * included: Claude Code reads only the last one.
+ */
+export const replacesSettings = (passthrough: readonly string[]) =>
+	given(backendOptions(passthrough), "--settings");
+
+/**
  * The lines a launch prints when something it was given overrides those
  * settings: one for the window, one for all of them. Neither refuses the
  * launch, and a variable is named without its value.
@@ -116,7 +123,7 @@ export function contextOverrideLines(
 					`shepherd: ${overriding.join(" and ")} overrides the ${window} compaction window the context notices count on, so compaction may come before the last call; start without it`,
 				]
 			: []),
-		...(given(options, "--settings")
+		...(replacesSettings(passthrough)
 			? [
 					`shepherd: --settings after -- replaces the settings Shepherd passes: this session has no context notices, no ${window} compaction window and none of Shepherd's allow rules`,
 				]
