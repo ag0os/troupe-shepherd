@@ -156,9 +156,10 @@ function recordUsage(record: Json): number | undefined {
  */
 function transcriptUsage(path: unknown): number | "compacted" | undefined {
 	// A pipe would block the read, past any timer.
-	if (typeof path !== "string" || !statSync(path).isFile()) return undefined;
-	const { size } = statSync(path);
-	const file = openSync(path, "r");
+	const stats = typeof path === "string" ? statSync(path) : undefined;
+	if (!stats?.isFile()) return undefined;
+	const { size } = stats;
+	const file = openSync(path as string, "r");
 	try {
 		for (const bytes of TAIL_BYTES) {
 			const start = Math.max(0, size - bytes);

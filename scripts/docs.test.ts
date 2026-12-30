@@ -1,13 +1,18 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+	CONTEXT_LIMITS,
+	contextSettings,
+} from "../lib/shepherd/context-limits";
 import { PACKAGE_ROOT } from "./shepherd-definition";
 
-// The documents AGENTS.md names as part of the contract say what the code
-// does: STAMPS.md's marker rule, pin keys, digest framing and derivation
-// command, SETUP.md's install commands and the proof's usage, and
-// AGENTS.md's prerequisites for the checks and what CI runs. Editing one of
-// these sentences alone fails here; change it with its test.
+// The documents AGENTS.md names as part of the contract, and SHEPHERD.md's
+// context notices, say what the code does: STAMPS.md's marker rule, pin keys,
+// digest framing and derivation command, SETUP.md's install commands and the
+// proof's usage, and AGENTS.md's prerequisites for the checks and what CI
+// runs. Editing one of these sentences alone fails here; change it with its
+// test.
 
 const doc = (name: string) =>
 	readFileSync(join(PACKAGE_ROOT, "docs", name), "utf8").replace(/\s+/g, " ");
@@ -33,6 +38,29 @@ test("SETUP.md states the install commands and the proof's usage", () => {
 		"bun scripts/prove-installation.ts --commit <full commit> --parent <empty directory> --evidence <evidence directory> --avoid <root> [--avoid <root>]...",
 	])
 		expect(setup).toContain(normal(sentence));
+});
+
+// The section the hook's code and the launcher's lines point at.
+test("SHEPHERD.md states the context notices' numbers, settings and limits", () => {
+	const shepherd = doc("SHEPHERD.md");
+	const { first, every, last, window } = CONTEXT_LIMITS;
+	const { autoCompactWindow } = contextSettings("shepherd");
+	for (const sentence of [
+		`\`shepherd tool context-notice ${first} ${every} ${last} ${window}\``,
+		"Each step is announced once, after a batch of tool calls or with the user's next message, and a resume announces the current step again.",
+		"A subagent gets no notice.",
+		"there is one notice, a last call 80K under that window.",
+		`\`autoCompactWindow\` is ${autoCompactWindow}, which makes Claude Code compact at about 667K.`,
+		"`precomputeCompactionEnabled` and `idleCompaction` are false",
+		"`autoCompactEnabled` is true, so a Shepherd compacts even where the user's own settings turn compaction off. It is declared in `agents/shepherd.md`, so it is the one of these that Claude's print mode gets too.",
+		"No variable, configuration key or flag changes the numbers.",
+		"`--settings` after `--` replaces every setting Shepherd passes",
+		"the command always exits 0 and prints nothing but its answer",
+		"Print mode, `-p` after `--`, Codex and Antigravity get no notices.",
+		"An interactive Claude Shepherd uses no Claude entry",
+		"a handoff at or past the ceiling, or after an automatic compaction, to the same harness and model runs on a standing word",
+	])
+		expect(shepherd).toContain(normal(sentence));
 });
 
 test("AGENTS.md states what the checks need and what CI runs", () => {
