@@ -3,7 +3,7 @@ import { isAbsolute, join } from "node:path";
 import type { Backend } from "troupe";
 import { agyFlags } from "./agy-flags";
 import type { Config } from "./config";
-import type { LaunchKind } from "./session-name";
+import { backendOptions, type LaunchKind } from "./session-name";
 import type { ToolEnv } from "./sessions";
 
 export type CodexDefaultsResult = {
@@ -13,12 +13,6 @@ export type CodexDefaultsResult = {
 	headerLine: string;
 	error?: string;
 };
-
-/** Backend options before the passthrough's own `--`. */
-function backendOptions(passthrough: readonly string[]): readonly string[] {
-	const end = passthrough.indexOf("--");
-	return end === -1 ? passthrough : passthrough.slice(0, end);
-}
 
 /** The model flag agy obeys: the last one, an empty one included. */
 function agyModelFlag(passthrough: readonly string[]) {

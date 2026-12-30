@@ -15,6 +15,7 @@ import {
 	splitConfigProblems,
 } from "./config";
 import { contextTiers, renderContextTable } from "./context";
+import { runContextNotice } from "./context-notice";
 import { dayOf, localDate } from "./dates";
 import { doctorExitCode, doctorJson, renderDoctor, runDoctor } from "./doctor";
 import { GUIDES } from "./guides";
@@ -72,6 +73,8 @@ const COMMAND_FLAGS = {
 	]),
 	unlock: new Set(["json"]),
 	query: new Set(["json", "since", "max", "all"]),
+	// Claude Code's hook, not a command for people: the usage leaves it out.
+	"context-notice": new Set<string>(),
 };
 type ToolCommand = keyof typeof COMMAND_FLAGS;
 /** The core `shepherd tool` commands, which no package may be named. */
@@ -501,6 +504,8 @@ export async function runTool(
 	if (!isToolCommand(command)) return usage();
 	const badFlag = invalidFlag(command, flags);
 	if (badFlag) return result(badFlag, 2, "stderr");
+	if (command === "context-notice")
+		return runContextNotice(args.slice(1), toolEnv, readStdin);
 	if (command === "query") return runQuery(args.slice(1), flags, toolEnv);
 	if (command === "guide") return runGuide(args.slice(1), toolEnv);
 	if (command === "init") {
