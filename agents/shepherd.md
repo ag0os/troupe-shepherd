@@ -62,4 +62,5 @@ native:
           - Read(.shepherd/**)
           - Edit(.shepherd/**)
           - Bash(herdr:*)
+      autoCompactEnabled: true
 ---

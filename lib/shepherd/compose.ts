@@ -8,7 +8,14 @@ import {
 	type Config,
 	DEFAULT_HANDOFF_CEILINGS,
 	handoffCeiling,
+	modelFamily,
 } from "./config";
+import {
+	CLAUDE_DELEGATE_CEILING,
+	CONTEXT_LIMITS,
+	compactionAt,
+	thousands,
+} from "./context-limits";
 import { dayOf } from "./dates";
 import type { Host } from "./host";
 import {
@@ -27,15 +34,24 @@ import { defaultSessionName } from "./session-name";
 import { words } from "./text";
 import { CHILD_DEPTH, findEnclosingWorkspace, STATE_DIR } from "./workspace";
 
+/**
+ * The Model line. A session with context notices has its ceilings for Claude
+ * in tokens, the steps of its notices, so no configured Claude entry shows.
+ */
 export function modelHeaderLine(
 	config: Pick<Config, "handoffCeilings">,
 	backend: Backend,
 	model?: string,
 	keepsConversation = false,
+	notices = false,
 ): string {
 	model ||= undefined;
 	const overrides = Object.entries(config.handoffCeilings)
-		.filter(([key]) => !["claude", "codex", "default"].includes(key))
+		.filter(
+			([key]) =>
+				!["claude", "codex", "default"].includes(key) &&
+				!(notices && modelFamily(key) === "claude"),
+		)
 		.map(([key, value]) => `${key} ${value}%`)
 		.join(", ");
 	const label =
@@ -43,7 +59,13 @@ export function modelHeaderLine(
 		(keepsConversation
 			? "saved conversation (unknown)"
 			: "backend default (unknown)");
-	return `- Model: ${label}; handoff ceiling: ${handoffCeiling(config, backend, model)}% of context window; delegates: Claude ${handoffCeiling(config, "claude")}%, Codex ${handoffCeiling(config, "codex")}%, other backends ${handoffCeiling(config, "other")}%${overrides ? `; model overrides: ${overrides}` : ""}`;
+	const codex = `${handoffCeiling(config, "codex")}%`;
+	const other = `${handoffCeiling(config, "other")}%`;
+	const { first, every, last } = CONTEXT_LIMITS;
+	const ceilings = notices
+		? `${thousands(first)} tokens, notices every ${thousands(every)}, last call ${thousands(last)}, compaction about ${thousands(compactionAt(CONTEXT_LIMITS))}; delegates: Claude ${thousands(CLAUDE_DELEGATE_CEILING)} tokens, Codex ${codex} of context window, other backends ${other} of context window`
+		: `${handoffCeiling(config, backend, model)}% of context window; delegates: Claude ${handoffCeiling(config, "claude")}%, Codex ${codex}, other backends ${other}`;
+	return `- Model: ${label}; handoff ceiling: ${ceilings}${overrides ? `; model overrides: ${overrides}` : ""}`;
 }
 
 /** The host of a session outside both terminal hosts, with no core named. */
@@ -213,7 +235,7 @@ export function promptWords(
 			"claude-cli",
 			findEnclosingWorkspace(dir),
 			[
-				modelHeaderLine(config, "claude"),
+				modelHeaderLine(config, "claude", undefined, false, true),
 				`- Session name: ${name} (set by the launcher: use it as it stands in CURRENT.md and in messages, do not rename yourself)`,
 				terminalHostLine(host),
 			],
