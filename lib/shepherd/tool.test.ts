@@ -1234,12 +1234,27 @@ describe("staged context tool commands", () => {
 		});
 	});
 
+	test("both usage texts of checkpoint list every flag it takes", async () => {
+		const { env } = fixture();
+		const flags = (session: string) =>
+			`shepherd tool checkpoint [--apply --token <token>] [--session ${session}] [--claim-name] [--accept-dropped <reason>] [--json]`;
+		expect((await runTool([], {}, env)).text.split("\n")).toContain(
+			flags("<name>"),
+		);
+		expect(await runTool(["checkpoint"], { apply: true }, env)).toEqual({
+			text: `usage: ${flags("<session>")}\n`,
+			code: 2,
+			stream: "stderr",
+		});
+	});
+
 	for (const [name, value, owner] of [
 		["budget", "10", "start"],
 		["stdin", true, "journal"],
 		["token", "r0-000000000000", "checkpoint"],
 		["session", "T12", "checkpoint"],
 		["accept-dropped", "reason", "checkpoint"],
+		["claim-name", true, "checkpoint"],
 	] as const) {
 		test(`refuses --${name} on every other command`, async () => {
 			const { env } = fixture();

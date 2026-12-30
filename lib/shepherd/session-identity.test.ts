@@ -283,6 +283,54 @@ describe("acceptance 2: a predecessor listed while another Shepherd runs", () =>
 		);
 	});
 
+	// The id gives the last writer its name back; it is offered to nobody else.
+	test("query sessions names an agy caller only when its conversation wrote the checkpoint", async () => {
+		const f = await fixture(PREDECESSOR);
+		const as = (id: string) => ({
+			...f.env,
+			env: {
+				XDG_CONFIG_HOME: f.env.env.XDG_CONFIG_HOME,
+				ANTIGRAVITY_CONVERSATION_ID: id,
+			},
+		});
+		const writer = as(IDENTITY_SESSION);
+		const certified = await runTool(
+			["checkpoint"],
+			{
+				apply: true,
+				token: captureState(f.workspace, writer).token,
+				session: "fg-1016",
+			},
+			writer,
+		);
+		expect(certified.code).toBe(0);
+		const { text } = await runTool(["query", "sessions"], {}, writer);
+		expect(text).toContain(
+			`\ncaller: fg-1016 (shepherd, antigravity ${IDENTITY_SESSION})\n`,
+		);
+		const json = await runTool(["query", "sessions"], { json: true }, writer);
+		expect(JSON.parse(json.text).caller).toEqual({
+			harness: "antigravity",
+			id: IDENTITY_SESSION,
+			name: "fg-1016",
+			role: "shepherd",
+		});
+		const other = await runTool(["query", "sessions"], {}, as("another"));
+		expect(other.text).toContain(
+			"\ncaller: none (other, antigravity another)\n",
+		);
+
+		// The flag reaches the rule through the tool.
+		const take = {
+			apply: true,
+			token: captureState(f.workspace, writer).token,
+			session: "fg-1016",
+		};
+		expect((await runTool(["checkpoint"], take, as("another"))).code).toBe(1);
+		const claim = { ...take, "claim-name": true };
+		expect((await runTool(["checkpoint"], claim, as("another"))).code).toBe(0);
+	});
+
 	// The text form is read by line, so a value that is no id is not printed;
 	// the JSON form can carry it as it is.
 	test("query sessions prints an agy caller's id only when it has the shape of one", async () => {

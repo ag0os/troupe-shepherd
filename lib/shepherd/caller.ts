@@ -1,3 +1,4 @@
+import { type Checkpoint, isConversationId } from "./checkpoint";
 import type { Config } from "./config";
 import { sessionPrefixFor } from "./session-name";
 import {
@@ -89,9 +90,16 @@ function agyCaller({ env }: ToolEnv): Caller | undefined {
  * it would start a line of its own.
  */
 export function shownConversation(id: string | null, length?: number): string {
-	return id && /^[A-Za-z0-9-]{1,64}$/.test(id)
-		? id.slice(0, length)
-		: "(unreadable id)";
+	return isConversationId(id) ? id.slice(0, length) : "(unreadable id)";
+}
+
+/** Whether the caller is the agy conversation that wrote the last checkpoint. */
+export function isLastWriter(caller: Caller, last?: Checkpoint): boolean {
+	return (
+		caller.harness === "antigravity" &&
+		caller.id !== null &&
+		caller.id === last?.agyConversation
+	);
 }
 
 type ClaudeCaller = {
@@ -127,8 +135,9 @@ function claudeCaller(toolEnv: ToolEnv): ClaudeCaller | undefined {
 }
 
 /**
- * The calling session: Antigravity by its conversation id, always unnamed,
- * else Claude through its registry entry for CLAUDE_PID, else Codex through
+ * The calling session: Antigravity by its conversation id, named only when that
+ * conversation wrote the `last` checkpoint, by the name it gave then; else
+ * Claude through its registry entry for CLAUDE_PID, else Codex through
  * CODEX_THREAD_ID and its index, else none. Its role is "shepherd" when its
  * name carries the workspace prefix and, for Claude, its registry directory is
  * the workspace's.
@@ -138,9 +147,19 @@ export function callerSession(
 	workspace: Pick<Workspace, "dir">,
 	config: Config,
 	hasChildren: boolean,
+	last?: Checkpoint,
 ): Caller {
+	const prefixed = (name: string | null) =>
+		name?.startsWith(
+			`${sessionPrefixFor(workspace.dir, config.sessionPrefix, hasChildren)}-`,
+		) === true;
 	const agy = agyCaller(toolEnv);
-	if (agy) return agy;
+	if (agy) {
+		const name = isLastWriter(agy, last) && last?.session?.trim();
+		if (!name) return agy;
+		const { harness, id } = agy;
+		return { harness, id, name, role: prefixed(name) ? "shepherd" : "other" };
+	}
 	const claude = claudeCaller(toolEnv);
 	const thread = toolEnv.env.CODEX_THREAD_ID || undefined;
 	if (claude && thread)
@@ -151,10 +170,6 @@ export function callerSession(
 			role: "none",
 			reason: AMBIGUOUS_CALLER,
 		};
-	const prefixed = (name: string | null) =>
-		name?.startsWith(
-			`${sessionPrefixFor(workspace.dir, config.sessionPrefix, hasChildren)}-`,
-		) === true;
 	if (claude) {
 		const { id, name, cwd, reason } = claude;
 		return {
