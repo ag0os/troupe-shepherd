@@ -46,8 +46,9 @@ export function shellQuote(path: string): string {
  * a binary older than the command answers it with exit 2, which ends the turn
  * on `PostToolBatch`, loses the prompt on `UserPromptSubmit` and blocks every
  * compaction on `PreCompact`. The guard hides stderr and the exit code, not
- * stdout, so the command prints nothing there but its answer. The numbers are arguments, so a running session keeps those
- * its header states when the binary is rebuilt under it.
+ * stdout, so the command prints nothing there but its answer. The numbers are
+ * arguments, so a running session keeps those its header states when the
+ * binary is rebuilt under it.
  */
 export function contextSettings(binary: string): ClaudeSettings {
 	const { first, every, last, window } = CONTEXT_LIMITS;

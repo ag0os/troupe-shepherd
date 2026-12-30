@@ -287,30 +287,45 @@ describe("once per step", () => {
 		expect(await s.batch()).toBe("");
 	});
 
-	// The figure on a batch is one call behind, so it goes up and down around
-	// every step while the conversation only grows.
+	// The figure on a batch is one call behind and its estimate can be high, so
+	// what the hook sees goes up and down around every step while the
+	// conversation only grows.
 	test("a replay of mixed estimated and real figures gives each notice once", async () => {
 		const s = session();
-		const said: string[] = [];
-		const outputs = [6, 0.5, 5, 0.5, 7, 0.2, 0.2, 4];
-		let real = 430 * K;
-		for (let call = 0; real < 590 * K; call++) {
-			const output = (outputs[call % outputs.length] ?? 0) * K;
-			s.write(assistant(real));
+		const said: [number, string][] = [];
+		// The real figure and the estimated output of each batch, in thousands.
+		const replay = [
+			[430, 5],
+			[441, 12], // 453 estimated
+			[447, 1], // 448
+			[449, 4], // 453 again
+			[449.5, 0],
+			[451, 0], // the first real one past the step
+			[470, 20],
+			[488, 13], // 501 estimated
+			[496, 2], // 498
+			[499, 3], // 502 again
+			[501, 0],
+			[530, 5],
+			[539, 14], // 553 estimated
+			[545, 1], // 546
+			[548, 4], // 552 again
+			[552, 0],
+			[590, 5],
+		] as const;
+		for (const [real, output] of replay) {
+			s.write(assistant(real * K));
 			const text = await s.batch({
-				tool_calls: [{ tool_response: "x".repeat(output * 2.5) }],
+				tool_calls: [{ tool_response: "x".repeat(output * K * 2.5) }],
 			});
-			if (text !== "") said.push(text);
-			if (call % 5 === 0) expect(await s.told("UserPromptSubmit")).toBe("");
-			real += call % 3 === 0 ? 0 : output;
+			if (text !== "") said.push([real, text]);
+			expect(await s.told("UserPromptSubmit")).toBe("");
 		}
-		expect(said.map((text) => text.slice(0, 110))).toEqual([
-			expect.stringContaining("notice, sent by"),
-			expect.stringContaining("notice, sent by"),
-			expect.stringContaining("notice, last call"),
+		expect(said).toEqual([
+			[441, FIRST.replace("452K", "453K")],
+			[488, SECOND.replace("503K", "501K")],
+			[539, lastCall("553K")],
 		]);
-		expect(said[0]).toContain("first notice 450K");
-		expect(said[1]).toContain("Look for your `context 450K");
 	});
 
 	// What a resume will send is no figure of a past call either.
