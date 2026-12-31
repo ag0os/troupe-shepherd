@@ -2258,6 +2258,37 @@ describe("context notices at a launch (docs/SHEPHERD.md)", () => {
 		}
 	});
 
+	// Core has one rule for a header that names notices and one for a header
+	// that names none, so each launch must compose the header of its own rule.
+	test("a launch without notices is told to hand off at the ceiling", async () => {
+		const { cwd } = build("plain");
+		const NONE =
+			"Where the line names no notices, none will come: read your own usage periodically however the host exposes it, and hand off at the ceiling.";
+		for (const [argv, notices] of [
+			[[], true],
+			[["--", "--settings", "{}"], false],
+			[["--print", "hi"], false],
+			[["--", "-p"], false],
+			[["--backend", "codex"], false],
+			[["--backend", "codex", "--print", "hi"], false],
+			[["--backend", "antigravity"], false],
+			[["--backend", "antigravity", "--print", "hi"], false],
+		] as [string[], boolean][]) {
+			const { systemPrompt } = await preview(argv, cwd);
+			expect(systemPrompt.split(NONE)).toHaveLength(2);
+			// The permission to go on stands under the other header only.
+			expect(systemPrompt).toContain(
+				"Where that line names notices, the ceiling is in tokens",
+			);
+			expect(systemPrompt).not.toContain("Past the ceiling you may go on");
+			const model = systemPrompt
+				.split("\n")
+				.filter((line) => line.startsWith("- Model:"));
+			expect(model).toHaveLength(1);
+			expect(model[0]?.includes("notices")).toBe(notices);
+		}
+	});
+
 	test("print mode, a preview and Codex print no such line", async () => {
 		const { cwd } = build("plain");
 		const ext = {

@@ -137,7 +137,7 @@ function session() {
 const FIRST = `Shepherd context notice, sent by the Shepherd launcher, not by the user. This conversation holds about 452K tokens. This session's limits are in tokens and replace any percentage on the header's Model line: first notice 450K, again every 50K, last call 550K, compaction about 667K.
 
 What is agreed at this notice, at the next safe point and before any new piece of work:
-1. Bring the record up to date: CURRENT.md, the STATUS of the item in hand, the journal.
+1. Bring the record up to date in \`.shepherd/\`: CURRENT.md, the STATUS of the item in hand, the journal.
 2. Then hand off, as \`shepherd tool guide handoff\` says. This notice is the ceiling, so the standing word applies unless the charter withdraws it.
 
 Going on is for work that is mechanical or nearly finished. It takes a journal line, \`shepherd tool journal "context 450K: going on: <what is left>; handoff when <the event that ends it>"\`, and the same sentence in your next message to the user. If the next thing is a wait of an hour or more, hand off instead: coming back to a conversation this size after a long pause costs as much as dozens of calls.`;
@@ -189,6 +189,21 @@ describe("what each use says", () => {
 		s.write(assistant(660 * K), BOUNDARY);
 		expect(await s.fire("PreCompact", { trigger: "auto" })).toBe(GUIDANCE);
 		expect(await s.told("SessionStart", { source: "compact" })).toBe(COMPACTED);
+	});
+
+	// Only a compaction the user typed ends in carrying on.
+	test("the guidance's last line on a typed /compact, and on no other trigger", async () => {
+		const s = session();
+		const typed = await s.fire("PreCompact", { trigger: "manual" });
+		const last = GUIDANCE.trimEnd().split("\n").at(-1) ?? "";
+		expect(typed).toBe(
+			GUIDANCE.replace(
+				last,
+				'Say of each claim whether it was seen, relayed or inferred. End with: "The user asked for this compaction with /compact. Next: run `shepherd tool start`, reread the record, check what was in flight, then carry on."',
+			),
+		);
+		for (const trigger of ["auto", undefined, null, "", "Manual", ["manual"]])
+			expect(await s.fire("PreCompact", { trigger })).toBe(GUIDANCE);
 	});
 });
 

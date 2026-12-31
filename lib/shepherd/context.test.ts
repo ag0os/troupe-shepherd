@@ -293,15 +293,15 @@ test("contextTiers counts the prompt for the caller's terminal host", () => {
 		"root/.shepherd/CURRENT.md": "Updated: 2026-10-05",
 	});
 	const hosts: [Host | undefined, number][] = [
-		[undefined, 4398],
-		[{ kind: "none", reason: null, mismatch: false }, 4398],
+		[undefined, 4436],
+		[{ kind: "none", reason: null, mismatch: false }, 4436],
 		[
 			{
 				kind: "none",
 				reason: "no core socket answered",
 				mismatch: false,
 			},
-			4405,
+			4443,
 		],
 		[
 			{
@@ -310,9 +310,9 @@ test("contextTiers counts the prompt for the caller's terminal host", () => {
 				socket: "/made/up.sock",
 				mismatch: false,
 			},
-			5610,
+			5648,
 		],
-		[{ kind: "tui", pane: "w3:p12", mismatch: false }, 5077],
+		[{ kind: "tui", pane: "w3:p12", mismatch: false }, 5115],
 	];
 	expect(
 		hosts.map(

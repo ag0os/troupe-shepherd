@@ -49,6 +49,7 @@ test("SHEPHERD.md states the context notices' numbers, settings and limits", () 
 		`\`shepherd tool context-notice ${first} ${every} ${last} ${window}\``,
 		"Each step is announced once, after a batch of tool calls or with the user's next message, and a resume announces the current step again.",
 		"A subagent gets no notice.",
+		"its last line says to hand off, or to carry on when the user typed `/compact`",
 		"there is one notice, a last call 80K under that window.",
 		`\`autoCompactWindow\` is ${autoCompactWindow}, which makes Claude Code compact at about 667K.`,
 		"`precomputeCompactionEnabled` and `idleCompaction` are false",
@@ -58,7 +59,8 @@ test("SHEPHERD.md states the context notices' numbers, settings and limits", () 
 		"the command always exits 0 and prints nothing but its answer",
 		"That guard hides stderr and the exit code, not what a program prints on stdout.",
 		"Print mode, `-p` after `--`, Codex and Antigravity get no notices.",
-		"An interactive Claude Shepherd uses no Claude entry",
+		"A Claude Shepherd with [context notices](#context-notices) uses no Claude entry",
+		"They still apply to Claude's print mode, to a Claude launch with `--settings` after `--`, and to the Model line of the other backends.",
 		"a handoff at or past the ceiling, or after an automatic compaction, to the same harness and model runs on a standing word",
 	])
 		expect(shepherd).toContain(normal(sentence));

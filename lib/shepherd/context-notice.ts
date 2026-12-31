@@ -50,7 +50,7 @@ function firstNotice(used: string, limits: ContextLimits): string {
 	return `Shepherd context notice, ${SENDER} This conversation holds about ${used} tokens. This session's limits are in tokens and replace any percentage on the header's Model line: first notice ${first}, again every ${thousands(limits.every)}, last call ${thousands(limits.last)}, compaction about ${thousands(compactionAt(limits))}.
 
 What is agreed at this notice, at the next safe point and before any new piece of work:
-1. Bring the record up to date: CURRENT.md, the STATUS of the item in hand, the journal.
+1. Bring the record up to date in \`.shepherd/\`: CURRENT.md, the STATUS of the item in hand, the journal.
 2. Then hand off, as \`shepherd tool guide handoff\` says. This notice is the ceiling, so the standing word applies unless the charter withdraws it.
 
 Going on is for work that is mechanical or nearly finished. It takes a journal line, \`shepherd tool journal "context ${first}: going on: <what is left>; handoff when <the event that ends it>"\`, and the same sentence in your next message to the user. If the next thing is a wait of an hour or more, hand off instead: coming back to a conversation this size after a long pause costs as much as dozens of calls.`;
@@ -80,14 +80,17 @@ const AFTER_COMPACTION = `Shepherd context notice, ${SENDER} This conversation w
 
 Tell the user in your next message that the session was compacted.`;
 
-const SUMMARY_GUIDANCE = `This summary is for a Shepherd, a coordinator whose lasting record is on disk in \`.shepherd/\` of the launch directory. Point at the record's files by path; do not copy them. Put first what the record may not hold yet, each marked "not in the record":
+/** What a compaction's summary must keep, with its last line's own ending. */
+const summaryGuidance = (
+	typed: boolean,
+) => `This summary is for a Shepherd, a coordinator whose lasting record is on disk in \`.shepherd/\` of the launch directory. Point at the record's files by path; do not copy them. Put first what the record may not hold yet, each marked "not in the record":
 - decisions, corrections and requests of the user since the last journal entry, in their words;
 - questions and requests for a yes that wait for the user's answer, whole, with their options;
 - promises made and not yet kept.
 
 Then what is in flight: each delegate by session name, what it was asked and where its report lands; commands or interactive sequences still running; acts outside the machine that were begun, and whether their result was seen.
 Then the session's own name, the launch directory, the item in hand with the paths of its STATUS and brief, and any \`context ...: going on\` line.
-Say of each claim whether it was seen, relayed or inferred. End with: "Next: run \`shepherd tool start\`, reread the record, check what was in flight, then hand off."
+Say of each claim whether it was seen, relayed or inferred. End with: "${typed ? "The user asked for this compaction with /compact. " : ""}Next: run \`shepherd tool start\`, reread the record, check what was in flight, then ${typed ? "carry on" : "hand off"}."
 `;
 
 const isObject = (value: unknown): value is Json =>
@@ -243,7 +246,8 @@ function answer(
 	// A subagent's event carries its parent's transcript.
 	if (!isObject(input) || input.agent_id) return "";
 	const event = input.hook_event_name;
-	if (event === "PreCompact") return SUMMARY_GUIDANCE;
+	if (event === "PreCompact")
+		return summaryGuidance(input.trigger === "manual");
 	const resumed = event === "SessionStart" && input.source === "resume";
 	const compacted = event === "SessionStart" && input.source === "compact";
 	const batch = event === "PostToolBatch";

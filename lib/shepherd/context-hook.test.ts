@@ -53,6 +53,7 @@ const EVENTS = [
 	["SessionStart", { source: "resume" }],
 	["SessionStart", { source: "compact" }],
 	["PreCompact", { trigger: "auto" }],
+	["PreCompact", { trigger: "manual" }],
 ] as const;
 type Event = (typeof EVENTS)[number];
 /** The two events whose text hangs on neither the transcript nor the memory. */
