@@ -47,6 +47,7 @@ export const RESERVED_PACKAGE_NAMES = new Set([
 	"checkpoint",
 	"unlock",
 	"query",
+	"context-notice",
 	"charter",
 	"decisions",
 	"handoff",

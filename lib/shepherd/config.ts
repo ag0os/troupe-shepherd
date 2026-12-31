@@ -332,6 +332,17 @@ export function loadConfig({
 	return config;
 }
 
+/** The family a model's name says it is of, if any. */
+export function modelFamily(
+	model: string | undefined,
+): "claude" | "codex" | undefined {
+	return /^(claude|opus|sonnet|haiku)(-|$)/.test(model ?? "")
+		? "claude"
+		: /^(gpt|codex)(-|$)/.test(model ?? "")
+			? "codex"
+			: undefined;
+}
+
 /** Exact model, recognized family, known backend, then the fallback. */
 export function handoffCeiling(
 	config: Pick<Config, "handoffCeilings">,
@@ -343,12 +354,8 @@ export function handoffCeiling(
 	if (model !== undefined && Object.hasOwn(ceilings, model)) {
 		return ceilings[model] as number;
 	}
-	const family = /^(claude|opus|sonnet|haiku)(-|$)/.test(model ?? "")
-		? "claude"
-		: /^(gpt|codex)(-|$)/.test(model ?? "")
-			? "codex"
-			: backend === "claude" || backend === "codex"
-				? backend
-				: "default";
+	const family =
+		modelFamily(model) ??
+		(backend === "claude" || backend === "codex" ? backend : "default");
 	return ceilings[family] ?? DEFAULT_HANDOFF_CEILINGS[family];
 }

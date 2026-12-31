@@ -58,6 +58,23 @@ const STATIC_RULES = [
 	"Bash(herdr:*)",
 ];
 
+/**
+ * The binary these launches run as: a path a shell would split and unquote.
+ * HOOK is its hook command as the shell must read it, numbers included.
+ */
+const BINARY = "/opt/a ship's $HOME/bin/shepherd";
+const HOOK =
+	"'/opt/a ship'\\''s $HOME/bin/shepherd' tool context-notice 450000 50000 550000 700000 2>/dev/null || true";
+const HANDLER = `{"type":"command","command":${JSON.stringify(HOOK)},"timeout":3,"onFailure":"continue"}`;
+/**
+ * What an interactive Claude launch passes after its permissions, as text:
+ * Claude Code drops a hook it does not accept in silence, so every byte counts.
+ */
+const NOTICES_JSON = `"hooks":{"PostToolBatch":[{"hooks":[${HANDLER}]}],"UserPromptSubmit":[{"hooks":[${HANDLER}]}],"SessionStart":[{"matcher":"resume|compact","hooks":[${HANDLER}]}],"PreCompact":[{"hooks":[${HANDLER}]}]},"autoCompactWindow":700000,"precomputeCompactionEnabled":false,"idleCompaction":false`;
+/** The whole settings of an interactive Claude launch with `permissions`. */
+const settingsWith = (permissions: object) =>
+	`{"permissions":${JSON.stringify(permissions)},"autoCompactEnabled":true,${NOTICES_JSON}}`;
+
 const MODULE = (name: string) =>
 	name === "software"
 		? "packages/software/MODULE.md"
@@ -99,6 +116,7 @@ function testToolEnv(ctx: PrepareContext): ToolEnv {
 		cwd: ctx.cwd,
 		home: join(root, "home"),
 		env: {},
+		execPath: BINARY,
 		now: new Date(),
 		clock: () => new Date(),
 		runCommand: ctx.runCommand,
@@ -433,7 +451,12 @@ describe("declaration paired with its extension (D-001, D-015, AC #7)", () => {
 			},
 		});
 		expect(agent.spec.native).toEqual({
-			claude: { settings: { permissions: { allow: STATIC_RULES } } },
+			claude: {
+				settings: {
+					permissions: { allow: STATIC_RULES },
+					autoCompactEnabled: true,
+				},
+			},
 		});
 		expect(agent.spec.mcp).toBeUndefined();
 	});
@@ -585,9 +608,8 @@ describe("characterization fixtures from the legacy launcher (AC #4, B-008)", ()
 			before.permissions.allow = before.permissions.allow.filter(
 				(rule: string) => rule !== "Write(.shepherd/**)",
 			);
-			expect(settingsOf(envelope.argv)).toEqual(before);
-			// Key order too, since the argv carries the JSON text.
-			expect(envelope.argv).toContain(JSON.stringify(before));
+			// The text, key order included: the notices' settings follow.
+			expect(envelope.argv).toContain(settingsWith(before.permissions));
 			expect(envelope.argv).not.toContain("--mcp-config");
 		});
 	}
@@ -642,12 +664,12 @@ describe("enclosing workspace (B-008, AC #1, AC #2, AC #3)", () => {
 		const shared = `${base}/flock/.shepherd`;
 		expect(shared.startsWith("/")).toBe(true);
 		const envelope = await preview(["--backend", "claude"], cwd);
-		expect(settingsOf(envelope.argv)).toEqual({
-			permissions: {
+		expect(envelope.argv).toContain(
+			settingsWith({
 				allow: [...STATIC_RULES, `Read(/${shared}/**)`],
 				additionalDirectories: [shared],
-			},
-		});
+			}),
+		);
 		// Literally `Read(//abs/...)`, never the single-slash form.
 		const rule = `Read(//${shared.slice(1)}/**)`;
 		expect(JSON.stringify(settingsOf(envelope.argv))).toContain(rule);
@@ -689,12 +711,12 @@ describe("enclosing workspace (B-008, AC #1, AC #2, AC #3)", () => {
 		const cwd = join(link, "child");
 		const shared = `${base}/flock/.shepherd`;
 		const envelope = await preview(["--backend", "claude"], cwd);
-		expect(settingsOf(envelope.argv)).toEqual({
-			permissions: {
+		expect(envelope.argv).toContain(
+			settingsWith({
 				allow: [...STATIC_RULES, `Read(/${shared}/**)`],
 				additionalDirectories: [shared],
-			},
-		});
+			}),
+		);
 		// The header keeps the path as launched, as the legacy launcher did.
 		expect(envelope.systemPrompt).toContain(
 			`- Enclosing workspace: ${link} (inherited integrations: a-shared.md, b-flock.md)`,
@@ -736,12 +758,12 @@ describe("enclosing workspace (B-008, AC #1, AC #2, AC #3)", () => {
 		const { base, cwd } = build("enclosing-with-space");
 		const shared = `${base}/my flock/.shepherd`;
 		const envelope = await preview(["--backend", "claude"], cwd);
-		expect(settingsOf(envelope.argv)).toEqual({
-			permissions: {
+		expect(envelope.argv).toContain(
+			settingsWith({
 				allow: [...STATIC_RULES, `Read(/${shared}/**)`],
 				additionalDirectories: [shared],
-			},
-		});
+			}),
+		);
 	});
 });
 
@@ -1163,7 +1185,9 @@ describe("composition order (B-008, AC #1)", () => {
 					`- State directory: ${cwd}/.shepherd`,
 					"- Date: 2026-10-02",
 					`- Backend: ${label}`,
-					`- Model: backend default (unknown); handoff ceiling: ${backend === "claude" ? 45 : 80}% of context window; delegates: Claude 45%, Codex 80%, other backends 45%`,
+					backend === "claude"
+						? "- Model: backend default (unknown); handoff ceiling: 450K tokens, notices every 50K, last call 550K, compaction about 667K; delegates: Claude 300K tokens, Codex 80% of context window, other backends 45% of context window"
+						: "- Model: backend default (unknown); handoff ceiling: 80% of context window; delegates: Claude 45%, Codex 80%, other backends 45%",
 					backend === "claude"
 						? "- Session name: ws-1002 (set by the launcher: use it as it stands in CURRENT.md and in messages, do not rename yourself)"
 						: "- Session name: not set (Codex takes no name at launch: name it with its rename dialog, suggested ws-1002, then record the name the host reports)",
@@ -1984,9 +2008,7 @@ describe("the whole argv and header of a launch", () => {
 
 	test("claude, fresh and resumed", async () => {
 		const { cwd } = build("plain");
-		const settings = JSON.stringify({
-			permissions: { allow: STATIC_RULES },
-		});
+		const settings = settingsWith({ allow: STATIC_RULES });
 		for (const [tail, model, naming, name] of [
 			[
 				[],
@@ -2015,7 +2037,7 @@ describe("the whole argv and header of a launch", () => {
 			expect(prompt.split(PROMPT_SEPARATOR).at(-1)).toBe(
 				header(cwd, [
 					"- Backend: claude-cli",
-					`- Model: ${model}; handoff ceiling: 45% of context window; ${DELEGATES}`,
+					`- Model: ${model}; handoff ceiling: 450K tokens, notices every 50K, last call 550K, compaction about 667K; delegates: Claude 300K tokens, Codex 80% of context window, other backends 45% of context window`,
 					...naming,
 				]),
 			);
@@ -2055,6 +2077,251 @@ describe("the whole argv and header of a launch", () => {
 				]),
 			);
 		}
+	});
+
+	// Print mode and the other backends are outside the context notices: this
+	// was written before them and holds both to what they had. The exception
+	// is `autoCompactEnabled`, which only the declaration can pass, so it
+	// reaches print mode too.
+	test("print mode, on each backend", async () => {
+		const { cwd } = build("plain");
+		const lines = (label: string, ceiling: number) => [
+			`- Backend: ${label}`,
+			`- Model: backend default (unknown); handoff ceiling: ${ceiling}% of context window; ${DELEGATES}`,
+		];
+		const claude = await execute(["--print", "hi"], cwd);
+		expect(claude).toMatchObject({ code: 0, stderr: "" });
+		const claudeArgv = claude.records[0]?.argv ?? [];
+		const claudePrompt =
+			claudeArgv[claudeArgv.indexOf("--append-system-prompt") + 1] ?? "";
+		expect(claudeArgv).toEqual([
+			"--print",
+			"--append-system-prompt",
+			claudePrompt,
+			"--settings",
+			JSON.stringify({
+				permissions: { allow: STATIC_RULES },
+				autoCompactEnabled: true,
+			}),
+			"--",
+			"hi",
+		]);
+		expect(claudePrompt.split(PROMPT_SEPARATOR).at(-1)).toBe(
+			header(cwd, lines("claude-cli", 45)),
+		);
+		const codex = await preview(["--backend", "codex", "--print", "hi"], cwd);
+		expect(codex.argv).toEqual([
+			"codex",
+			"exec",
+			"--skip-git-repo-check",
+			"-c",
+			`developer_instructions=${JSON.stringify(codex.systemPrompt)}`,
+			"--",
+			"hi",
+		]);
+		expect(codex.systemPrompt.split(PROMPT_SEPARATOR).at(-1)).toBe(
+			header(cwd, lines("codex-cli", 80)),
+		);
+		const agy = await preview(
+			["--backend", "antigravity", "--print", "hi"],
+			cwd,
+		);
+		expect(agy.systemPrompt.split(PROMPT_SEPARATOR).at(-1)).toBe(
+			header(cwd, lines("antigravity-cli", 45)),
+		);
+		expect(agy.argv.join(" ")).not.toContain("--settings");
+	});
+});
+
+// The notices reach interactive Claude launches only, and nothing but another
+// `--settings` or the two window overrides can change what they get.
+describe("context notices at a launch (docs/SHEPHERD.md)", () => {
+	const whole = settingsWith({ allow: STATIC_RULES });
+	const claudeArgv = async (
+		argv: string[],
+		env: Record<string, string> = {},
+		config?: object,
+	) => {
+		const { cwd } = build("plain");
+		if (config)
+			write(join(cwd, ".shepherd/config.json"), JSON.stringify(config));
+		const run = await execute(
+			argv,
+			cwd,
+			{},
+			{
+				prepare: (ctx) => shepherd.prepare(ctx, { ...testToolEnv(ctx), env }),
+			},
+		);
+		return { ...run, argv: run.records[0]?.argv ?? [] };
+	};
+
+	test("the four numbers are always 450000 50000 550000 700000", async () => {
+		for (const [argv, env, config] of [
+			[[], {}, undefined],
+			[["--model", "haiku"], {}, undefined],
+			[["--", "--resume", "abc"], {}, undefined],
+			[["--", "--continue"], {}, undefined],
+			[["--", "--autocompact", "150k"], {}, undefined],
+			[
+				[],
+				{
+					CLAUDE_CODE_AUTO_COMPACT_WINDOW: "150000",
+					SHEPHERD_CONTEXT_NOTICE: "1 2 3 4",
+				},
+				undefined,
+			],
+			[[], {}, { handoffCeilings: { claude: 20, haiku: 10, default: 5 } }],
+		] as [string[], Record<string, string>, object | undefined][])
+			expect((await claudeArgv(argv, env, config)).argv).toContain(whole);
+	});
+
+	// `-p` after `--` makes a print session of what the launcher calls an
+	// interactive one.
+	test("a print session asked for after -- gets none", async () => {
+		for (const flag of ["-p", "--print"]) {
+			const { argv, stdout } = await claudeArgv([
+				"hi",
+				"--",
+				flag,
+				"--autocompact",
+				"150k",
+			]);
+			expect(argv.join(" ")).not.toContain("context-notice");
+			expect(argv.join(" ")).toContain(
+				"handoff ceiling: 45% of context window",
+			);
+			expect(stdout).toBe("");
+		}
+	});
+
+	const WINDOW = (what: string) =>
+		`shepherd: ${what} overrides the 700K compaction window the context notices count on, so compaction may come before the last call; start without it\n`;
+	const SETTINGS =
+		"shepherd: --settings after -- replaces the settings Shepherd passes: this session has no context notices, no 700K compaction window and none of Shepherd's allow rules\n";
+	const VARIABLE = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "123456" };
+
+	test("one line says what overrides the window, one what replaces the settings, and the launch goes on", async () => {
+		for (const [tail, env, lines] of [
+			[[], {}, ""],
+			[[], { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "" }, ""],
+			[["--autocompact", "500k"], {}, WINDOW("--autocompact after --")],
+			[["--autocompact=500k"], {}, WINDOW("--autocompact after --")],
+			[
+				[],
+				VARIABLE,
+				WINDOW("CLAUDE_CODE_AUTO_COMPACT_WINDOW in the environment"),
+			],
+			[
+				["--autocompact", "500k"],
+				VARIABLE,
+				WINDOW(
+					"--autocompact after -- and CLAUDE_CODE_AUTO_COMPACT_WINDOW in the environment",
+				),
+			],
+			[["--settings", "{}"], {}, SETTINGS],
+			[["--settings={}"], {}, SETTINGS],
+			[
+				["--settings", "{}", "--autocompact", "500k"],
+				{},
+				WINDOW("--autocompact after --") + SETTINGS,
+			],
+			// Past the backend's own separator it is text.
+			[["--", "--settings"], {}, ""],
+		] as [string[], Record<string, string>, string][]) {
+			const run = await claudeArgv(["--", ...tail], env);
+			expect(run).toMatchObject({ code: 0, stdout: lines, stderr: "" });
+			expect(run.argv).toContain(whole);
+			expect(run.argv.slice(-tail.length || undefined)).toEqual(
+				tail.length ? tail : run.argv,
+			);
+		}
+	});
+
+	// The header names the notices only where the settings can carry them.
+	test("--settings after -- leaves the header its percentage", async () => {
+		for (const [tail, ceiling] of [
+			[[], "450K tokens, notices every 50K"],
+			[["--autocompact", "500k"], "450K tokens, notices every 50K"],
+			[["--", "--settings"], "450K tokens, notices every 50K"],
+			[["--settings", "{}"], "45% of context window"],
+			[["--settings={}"], "45% of context window"],
+		] as [string[], string][]) {
+			const { argv } = await claudeArgv(["--", ...tail]);
+			const model = argv
+				.join("\n")
+				.split("\n")
+				.filter((line) => line.startsWith("- Model:"));
+			expect(model).toEqual([
+				expect.stringContaining(`; handoff ceiling: ${ceiling}`),
+			]);
+		}
+	});
+
+	// Core has one rule for a header that names notices and one for a header
+	// that names none, so each launch must compose the header of its own rule.
+	test("a launch without notices is told to hand off at the ceiling", async () => {
+		const { cwd } = build("plain");
+		const NONE =
+			"Where the line names no notices, none will come: read your own usage periodically however the host exposes it, and hand off at the ceiling.";
+		for (const [argv, notices] of [
+			[[], true],
+			[["--", "--settings", "{}"], false],
+			[["--print", "hi"], false],
+			[["--", "-p"], false],
+			[["--backend", "codex"], false],
+			[["--backend", "codex", "--print", "hi"], false],
+			[["--backend", "antigravity"], false],
+			[["--backend", "antigravity", "--print", "hi"], false],
+		] as [string[], boolean][]) {
+			const { systemPrompt } = await preview(argv, cwd);
+			// It ends the paragraph: what stood after it would reach the sessions
+			// without notices too.
+			expect(systemPrompt.split(NONE)).toHaveLength(2);
+			expect(systemPrompt).toContain(`${NONE}\n\n`);
+			// The permission to go on stands under the other header only.
+			expect(systemPrompt).toContain(
+				"Where that line names notices, the ceiling is in tokens",
+			);
+			expect(systemPrompt).not.toContain("Past the ceiling you may go on");
+			const model = systemPrompt
+				.split("\n")
+				.filter((line) => line.startsWith("- Model:"));
+			expect(model).toHaveLength(1);
+			expect(model[0]?.includes("notices")).toBe(notices);
+		}
+	});
+
+	test("print mode, a preview and Codex print no such line", async () => {
+		const { cwd } = build("plain");
+		const ext = {
+			prepare: (ctx: PrepareContext) =>
+				shepherd.prepare(ctx, { ...testToolEnv(ctx), env: VARIABLE }),
+		};
+		const tail = ["--", "--autocompact", "500k", "--settings", "{}"];
+		expect(
+			await execute(["--print", "hi", ...tail], cwd, {}, ext),
+		).toMatchObject({ code: 0, stderr: "" });
+		expect(await preview(tail, cwd, ext)).toMatchObject({
+			code: 0,
+			stderr: "",
+		});
+		for (const [backend, passthrough] of [
+			["codex", []],
+			["antigravity", []],
+			["claude", tail.slice(1)],
+		] as const)
+			expect(
+				await shepherd.prepare(
+					context(backend, cwd, {
+						passthrough,
+						preview: false,
+						mode: backend === "claude" ? "print" : "interactive",
+						args: ["hi"],
+					}),
+					{ ...testToolEnv(context(backend, cwd)), env: VARIABLE },
+				),
+			).not.toHaveProperty("beforeRunMessages");
 	});
 });
 
@@ -2198,6 +2465,10 @@ describe("the Antigravity backend", () => {
 		expect(parts.at(-1)).toBe(
 			(claudeParts.at(-1) ?? "")
 				.replace("- Backend: claude-cli", "- Backend: antigravity-cli")
+				.replace(
+					/^- Model: .*$/m,
+					"- Model: backend default (unknown); handoff ceiling: 45% of context window; delegates: Claude 45%, Codex 80%, other backends 45%",
+				)
 				.replace(
 					/^- Session name: .*$/m,
 					"- Session name: not set (ask the user for your name before you certify the record, suggested child-1002)",
@@ -2750,7 +3021,7 @@ describe("model handoff header", () => {
 		for (const backend of BACKENDS) {
 			const envelope = await preview(["--backend", backend], cwd);
 			expect(envelope.systemPrompt).toContain(
-				`- Model: backend default (unknown); handoff ceiling: ${backend === "claude" ? 45 : 80}% of context window`,
+				`- Model: backend default (unknown); handoff ceiling: ${backend === "claude" ? "450K tokens, notices" : "80% of context window"}`,
 			);
 		}
 	});
@@ -2762,15 +3033,21 @@ describe("model handoff header", () => {
 			JSON.stringify({ handoffCeilings: { "gpt-custom": 92 } }),
 		);
 		for (const [backend, args, model, ceiling] of [
-			["claude", ["--model", "sonnet"], "sonnet", 45],
-			["codex", ["--model", "gpt-custom"], "gpt-custom", 92],
-			["codex", ["--", "-m", "gpt-5.6-sol"], "gpt-5.6-sol", 80],
-			["claude", ["--", "--model=claude-opus-4-6"], "claude-opus-4-6", 45],
-			["codex", ["--model", "other-model"], "other-model", 80],
+			["claude", ["--model", "sonnet"], "sonnet", "450K tokens"],
+			["codex", ["--model", "gpt-custom"], "gpt-custom", "92%"],
+			["codex", ["--", "-m", "gpt-5.6-sol"], "gpt-5.6-sol", "80%"],
+			[
+				"claude",
+				["--", "--model=claude-opus-4-6"],
+				"claude-opus-4-6",
+				"450K tokens",
+			],
+			["claude", ["--print", "hi", "--model", "sonnet"], "sonnet", "45%"],
+			["codex", ["--model", "other-model"], "other-model", "80%"],
 		] as const) {
 			const envelope = await preview(["--backend", backend, ...args], cwd);
 			expect(envelope.systemPrompt).toContain(
-				`- Model: ${model}; handoff ceiling: ${ceiling}% of context window`,
+				`- Model: ${model}; handoff ceiling: ${ceiling}`,
 			);
 		}
 	});
@@ -2852,8 +3129,10 @@ test("handoff family and fallback defaults can be configured", async () => {
 		["codex", "gpt-5", 88],
 		["codex", "other", 88],
 	] as const) {
+		// An interactive Claude session has its ceiling in tokens, so the
+		// configured one shows in print mode.
 		const envelope = await preview(
-			["--backend", backend, "--model", model],
+			["--backend", backend, "--model", model, "--print", "hi"],
 			cwd,
 		);
 		expect(envelope.systemPrompt).toContain(
@@ -2867,17 +3146,27 @@ test("delegate ceilings on the Model line include resolved families and exact ov
 	write(
 		join(cwd, ".shepherd/config.json"),
 		JSON.stringify({
-			handoffCeilings: { claude: 48, codex: 88, default: 55, "gpt-custom": 92 },
+			handoffCeilings: {
+				claude: 48,
+				codex: 88,
+				default: 55,
+				"gpt-custom": 92,
+				"claude-custom": 47,
+			},
 		}),
 	);
-	const envelope = await preview([], cwd);
-	const modelLine = envelope.systemPrompt
-		.split("\n")
-		.find((line) => line.startsWith("- Model:"));
-	expect(modelLine).toContain(
-		"delegates: Claude 48%, Codex 88%, other backends 55%",
+	const modelLine = async (...args: string[]) =>
+		(await preview(args, cwd)).systemPrompt
+			.split("\n")
+			.find((line) => line.startsWith("- Model:"));
+	expect(await modelLine("--print", "hi")).toEndWith(
+		"delegates: Claude 48%, Codex 88%, other backends 55%; model overrides: gpt-custom 92%, claude-custom 47%",
 	);
-	expect(modelLine).toContain("model overrides: gpt-custom 92%");
+	// An interactive Claude Shepherd uses no Claude entry: its delegates'
+	// ceiling is in tokens too.
+	expect(await modelLine()).toEndWith(
+		"delegates: Claude 300K tokens, Codex 88% of context window, other backends 55% of context window; model overrides: gpt-custom 92%",
+	);
 });
 
 test("empty passthrough model values use the backend default label", async () => {
@@ -3084,8 +3373,12 @@ describe("module failures degrade with notices on both backends", () => {
 							expect(received).toBe(expectedPrompts.get(flags.length > 0));
 						const withoutLaunchNames = (prompt: string) =>
 							prompt.replace(/^- (?:Session name|Codex home):.*\n/gm, "");
+						// Print mode has a Model line of its own on Claude.
+						const same = flags.length
+							? await preview(["--backend", backend, ...flags, "hello"], cwd)
+							: shown;
 						expect(withoutLaunchNames(received ?? "")).toBe(
-							withoutLaunchNames(shown.systemPrompt),
+							withoutLaunchNames(same.systemPrompt),
 						);
 						if (!body) {
 							expect(received).not.toContain("alpha body");
@@ -3093,7 +3386,8 @@ describe("module failures degrade with notices on both backends", () => {
 							expect(received).not.toContain("\nname: bad\nskipped");
 						}
 					}
-					expect(stderr.mock.calls).toHaveLength(3);
+					// One notice a run: two previews and two launches.
+					expect(stderr.mock.calls).toHaveLength(4);
 					for (const call of stderr.mock.calls)
 						expect(String(call[0])).toBe(
 							`shepherd: ${shown.systemPrompt
@@ -3183,11 +3477,9 @@ describe("package tools at launch (O14, O15, O16)", () => {
 
 	test("Claude gets one Bash rule per selected read tool, with or without an enclosing workspace", async () => {
 		const alone = softwareWorkspace(false);
-		expect(
-			settingsOf((await preview(["--backend", "claude"], alone.cwd)).argv),
-		).toEqual({
-			permissions: { allow: [...STATIC_RULES, ...READ_RULES, GUIDE_RULE] },
-		});
+		expect((await preview(["--backend", "claude"], alone.cwd)).argv).toContain(
+			settingsWith({ allow: [...STATIC_RULES, ...READ_RULES, GUIDE_RULE] }),
+		);
 		const nested = softwareWorkspace(true);
 		const shared = `${realpathSync(nested.parent)}/.shepherd`;
 		expect(extension.prepare(context("claude", nested.cwd))).toMatchObject({
@@ -3721,9 +4013,9 @@ describe("the hc rule", () => {
 			plain,
 			hostExtension(core(), proofSeams(process.pid)),
 		);
-		expect(settingsOf(argv)).toEqual({
-			permissions: { allow: [...STATIC_RULES, "Bash(hc:*)"] },
-		});
+		expect(argv).toContain(
+			settingsWith({ allow: [...STATIC_RULES, "Bash(hc:*)"] }),
+		);
 	});
 
 	test("on the TUI, outside both hosts and after a failed proof Claude gets no hc rule", async () => {
@@ -3749,9 +4041,7 @@ describe("the hc rule", () => {
 				plain,
 				hostExtension(env, seams),
 			);
-			expect(settingsOf(argv)).toEqual({
-				permissions: { allow: STATIC_RULES },
-			});
+			expect(argv).toContain(settingsWith({ allow: STATIC_RULES }));
 		}
 	});
 

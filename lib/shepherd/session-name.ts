@@ -45,7 +45,9 @@ const CLAUDE_RESUME = new Set([
 const GO_FALSE = new Set(["0", "f", "F", "false", "FALSE", "False"]);
 
 /** Backend options before the passthrough's own `--`. */
-function backendOptions(passthrough: readonly string[]): readonly string[] {
+export function backendOptions(
+	passthrough: readonly string[],
+): readonly string[] {
 	const end = passthrough.indexOf("--");
 	return end === -1 ? passthrough : passthrough.slice(0, end);
 }

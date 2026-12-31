@@ -85,6 +85,12 @@ import {
 	loadConfig,
 	splitConfigProblems,
 } from "../lib/shepherd/config";
+import {
+	contextOverrideLines,
+	contextSettings,
+	hasContextNotices,
+	replacesSettings,
+} from "../lib/shepherd/context-limits";
 import { dispatchPackageTool } from "../lib/shepherd/dispatch";
 import { detectHost, type Host, hostFromEnv } from "../lib/shepherd/host";
 import type { PackageRecord } from "../lib/shepherd/package-resolution";
@@ -406,13 +412,20 @@ export function prepare(
 	const model = ctx.modelFromFlag
 		? ctx.model
 		: (tailModel ?? defaults?.model ?? ctx.model);
+	const notices = hasContextNotices(backend, ctx.mode, passthrough);
 	const launch = (host: Host): PrepareResult => {
 		const { fragments: systemPromptFragments, packages } = composeSession(
 			ctx.cwd,
 			BACKEND_LABELS[backend],
 			enclosing,
 			[
-				modelHeaderLine(config, backend, model, naming.kind !== "new"),
+				modelHeaderLine(
+					config,
+					backend,
+					model,
+					naming.kind !== "new",
+					notices && !replacesSettings(passthrough),
+				),
 				...naming.headerLines,
 				...(defaults?.headerLine ? [defaults.headerLine] : []),
 				terminalHostLine(host),
@@ -443,6 +456,9 @@ export function prepare(
 						...configProblems.workspace.map(configProblemLine),
 						...(notice === undefined ? [] : [notice]),
 						...(codexOnCore ? [CODEX_ON_CORE] : []),
+						...(notices && !ctx.preview
+							? contextOverrideLines(passthrough, toolEnv.env)
+							: []),
 					]
 				: [];
 
@@ -477,6 +493,13 @@ export function prepare(
 								? { additionalDirectories: shared.additionalDirectories }
 								: {}),
 						},
+					}
+				: {}),
+			...(notices
+				? {
+						claudeSettings: contextSettings(
+							toolEnv.execPath ?? process.execPath,
+						),
 					}
 				: {}),
 			...(defaults?.codexHome ? { codexHome: defaults.codexHome } : {}),
