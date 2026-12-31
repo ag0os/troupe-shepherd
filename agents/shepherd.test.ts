@@ -2275,7 +2275,10 @@ describe("context notices at a launch (docs/SHEPHERD.md)", () => {
 			[["--backend", "antigravity", "--print", "hi"], false],
 		] as [string[], boolean][]) {
 			const { systemPrompt } = await preview(argv, cwd);
+			// It ends the paragraph: what stood after it would reach the sessions
+			// without notices too.
 			expect(systemPrompt.split(NONE)).toHaveLength(2);
+			expect(systemPrompt).toContain(`${NONE}\n\n`);
 			// The permission to go on stands under the other header only.
 			expect(systemPrompt).toContain(
 				"Where that line names notices, the ceiling is in tokens",
